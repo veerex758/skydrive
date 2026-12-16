@@ -86,6 +86,8 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     kapt("androidx.room:room-compiler:2.8.5")
+    // Room 2.8.5 may resolve an older reader that cannot parse Kotlin 2.5 metadata.
+    kapt("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
 
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
 
