@@ -1,0 +1,105 @@
+package com.skydive.agent.core
+
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+/**
+ * Calls the SpaceDrive cloud gateway. The access token is supplied from encrypted
+ * local settings and is never compiled into the APK or written to logs.
+ *
+ * The gateway returns a JSON string in "plan"; PlanParser still validates every
+ * returned capability and argument on-device before the user can approve anything.
+ */
+class CloudTaskPlanner(
+    private val endpoint: String,
+    private val accessTokenProvider: suspend () -> String?
+) {
+    suspend fun isConfigured(): Boolean {
+        if (endpoint.isBlank()) return false
+        return !accessTokenProvider().isNullOrBlank()
+    }
+
+    suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
+        var connection: HttpsURLConnection? = null
+        try {
+            val cleanRequest = request.trim()
+            require(cleanRequest.isNotBlank() && cleanRequest.length <= MAX_REQUEST_CHARS) {
+                "Task requests are limited to 4,000 characters."
+            }
+            val token = accessTokenProvider()?.trim()
+            require(!token.isNullOrBlank()) { "Cloud AI is not connected. Add a valid SpaceDrive cloud access token in Settings." }
+            val parsedEndpoint = Uri.parse(endpoint)
+            require(parsedEndpoint.scheme == "https" && !parsedEndpoint.host.isNullOrBlank()) {
+                "The SpaceDrive cloud endpoint must use HTTPS."
+            }
+
+            connection = URL(endpoint).openConnection() as? HttpsURLConnection
+                ?: throw IllegalStateException("The cloud endpoint does not support HTTPS.")
+            connection.requestMethod = "POST"
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.doOutput = true
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Cache-Control", "no-store")
+
+            val payload = JSONObject()
+                .put("request", cleanRequest)
+                .put("schema", "spacedrive.task-plan.v1")
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(payload.size)
+            connection.outputStream.use { it.write(payload) }
+
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.use { input ->
+                val output = StringBuilder()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_RESPONSE_BYTES) { "Cloud response exceeded the allowed size." }
+                    output.append(String(buffer, 0, count, Charsets.UTF_8))
+                }
+                output.toString()
+            }.orEmpty()
+
+            if (status !in 200..299) {
+                throw IllegalStateException(
+                    when (status) {
+                        401, 403 -> "Cloud access was rejected. Check your SpaceDrive cloud token."
+                        429 -> "Cloud AI is busy. Please try again shortly."
+                        in 500..599 -> "SpaceDrive cloud AI is temporarily unavailable."
+                        else -> "Cloud AI request failed (HTTP $status)."
+                    }
+                )
+            }
+
+            val planText = JSONObject(responseText).optString("plan")
+            require(planText.isNotBlank()) { "The cloud service returned an empty task plan." }
+            Result.success(PlanParser.parse(planText))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private companion object {
+        const val MAX_REQUEST_CHARS = 4_000
+        const val MAX_RESPONSE_BYTES = 64 * 1024
+        const val CONNECT_TIMEOUT_MS = 10_000
+        const val READ_TIMEOUT_MS = 45_000
+    }
+}
