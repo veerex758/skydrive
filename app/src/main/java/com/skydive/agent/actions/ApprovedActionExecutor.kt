@@ -119,7 +119,7 @@ class ApprovedActionExecutor(
                     putExtra(AlarmClock.EXTRA_MESSAGE, payload.optString("message"))
                     putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 }
-                openIntent(intent, "Clock app handoff opened. Confirm the alarm in the Clock app.")
+                openIntent(intent, "Clock app received the alarm request. Verify the resulting alarm in Clock; behavior varies by installed Clock app.")
             }
 
             CapabilityId.OPEN_MAPS_SEARCH -> {
