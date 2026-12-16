@@ -23,8 +23,7 @@ class TaskPlanner(
             Each step must contain capability, target, value, and rationale.
             Use no more than five steps. Do not include markdown fences or commentary.
         """.trimIndent()
-        val prompt = "Prepare a plan for this user request:
-" + cleanRequest
+        val prompt = "Prepare a plan for this user request:\n$cleanRequest"
         return modelEngine.generate(systemPrompt, prompt).mapCatching { generation ->
             PlanParser.parse(generation.text)
         }
