@@ -123,7 +123,7 @@ object PlanParser {
                 val payload = parsePayload(value, "The email draft request is invalid.")
                 requireOnlyKeys(payload, setOf("to", "subject", "body"))
                 val address = requiredString(payload, "to", 254)
-    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+                require(EMAIL_PATTERN.matches(address)) { "Enter one valid email address for the draft." }
                 val subject = optionalString(payload, "subject", 160)
                 val body = optionalString(payload, "body", 3_000)
                 ValidatedOperation(
@@ -358,5 +358,5 @@ object PlanParser {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9.!#\\$%&'*+/=?^`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 }
