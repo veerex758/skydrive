@@ -15,7 +15,7 @@ This repository is the foundation of the Android application. The first mileston
 
 ## Build
 
-Open in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow to build a debug APK on a hosted runner.
+Open in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow to build a debug APK on a hosted runner. The Android CI workflow runs on pushes to `main`, pull requests, and manual dispatch.
 
 ## Principles
 
