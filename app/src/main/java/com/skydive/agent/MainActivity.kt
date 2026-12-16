@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
+import com.skydive.agent.core.PlanParser
 import com.skydive.agent.core.PlanStep
 import com.skydive.agent.core.PrivateNote
 import com.skydive.agent.core.RiskLevel
@@ -330,7 +331,7 @@ private fun TaskCard(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
-                                Text(value, style = MaterialTheme.typography.bodyMedium)
+                                Text(PlanParser.displayValue(step), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
