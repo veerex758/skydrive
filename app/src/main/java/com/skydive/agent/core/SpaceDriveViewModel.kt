@@ -62,7 +62,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
-    private val cloudPlanner = CloudTaskPlanner(BuildConfig.SPACEDRIVE_CLOUD_AI_URL) {
+    private val cloudPlanner = CloudTaskPlanner(application, BuildConfig.SPACEDRIVE_CLOUD_AI_URL) {
         repository.loadSetting("cloud_access_token")
     }
     private val planner = TaskPlanner(localModel, cloudPlanner)
