@@ -28,7 +28,7 @@ data class DeviceProfile(
     val acceleratorStatus: String
 ) {
     fun asReport(): String = buildString {
-        appendLine("SpaceDrive device profile")
+        appendLine("Skydive device profile")
         appendLine("Device: " + manufacturer + " " + model)
         appendLine("SoC manufacturer: " + socManufacturer)
         appendLine("SoC model: " + socModel)
@@ -114,7 +114,7 @@ object DeviceProfiler {
 
     fun modelDownloadBlockReason(profile: DeviceProfile): String? {
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB) {
-            return "SpaceDrive measured " + profile.freeStorageMb +
+            return "Skydive measured " + profile.freeStorageMb +
                 " MB free storage. At least " + MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB +
                 " MB is required for the model download and verified private copy."
         }
@@ -123,7 +123,7 @@ object DeviceProfiler {
 
     fun modelLoadBlockReason(profile: DeviceProfile): String? {
         if (profile.availableRamMb < MINIMUM_FREE_RAM_FOR_MODEL_MB) {
-            return "SpaceDrive measured " + profile.availableRamMb +
+            return "Skydive measured " + profile.availableRamMb +
                 " MB available RAM. Model loading is blocked below " +
                 MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk."
         }
