@@ -128,7 +128,8 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 state.tasks,
                 onApprove = viewModel::approveAndExecute,
                 onReject = viewModel::rejectStep,
-                onRemove = viewModel::removeStep
+                onRemove = viewModel::removeStep,
+                onDelete = viewModel::deleteTask
             )
             Destination.MODELS -> ModelsScreen(
                 Modifier.padding(padding),
@@ -249,7 +250,8 @@ private fun TasksScreen(
     tasks: List<TaskRecord>,
     onApprove: (String, String) -> Unit,
     onReject: (String, String) -> Unit,
-    onRemove: (String, String) -> Unit
+    onRemove: (String, String) -> Unit,
+    onDelete: (String) -> Unit
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -260,7 +262,7 @@ private fun TasksScreen(
         if (tasks.isEmpty()) {
             EmptyState("No tasks yet", "Create a task in Assistant. Saved plans stay on this device.")
         } else {
-            tasks.forEach { task -> TaskCard(task, onApprove, onReject, onRemove) }
+            tasks.forEach { task -> TaskCard(task, onApprove, onReject, onRemove, onDelete) }
         }
     }
 }
@@ -270,9 +272,11 @@ private fun TaskCard(
     task: TaskRecord,
     onApprove: (String, String) -> Unit,
     onReject: (String, String) -> Unit,
-    onRemove: (String, String) -> Unit
+    onRemove: (String, String) -> Unit,
+    onDelete: (String) -> Unit
 ) {
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -342,7 +346,7 @@ private fun TaskCard(
                                 Text("Reject")
                             }
                         }
-                        if (task.plan.steps.size > 1) {
+                        if (task.plan.steps.size > 1 && task.state.name == "NEEDS_REVIEW") {
                             TextButton(onClick = { onRemove(task.id, step.id) }) {
                                 Text("Remove this step and review again")
                             }
@@ -371,6 +375,11 @@ private fun TaskCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (task.state.name in setOf("NEEDS_REVIEW", "COMPLETED", "REJECTED", "FAILED", "CANCELLED")) {
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Delete this task")
+                }
+            }
         }
     }
 
@@ -391,6 +400,27 @@ private fun TaskCard(
             },
             dismissButton = {
                 TextButton(onClick = { confirmStep = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this task?") },
+            text = {
+                Text("This permanently deletes the task request, plan and encrypted task history from this phone. It does not delete saved notes or the installed model.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmDelete = false
+                    onDelete(task.id)
+                }) {
+                    Text("Delete task")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Keep task") }
             }
         )
     }
