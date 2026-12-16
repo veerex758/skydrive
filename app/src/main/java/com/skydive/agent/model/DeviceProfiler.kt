@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Debug
+import android.os.PowerManager
 import java.io.File
 
 data class DeviceProfile(
@@ -52,8 +53,9 @@ object DeviceProfiler {
         val storage = File(context.filesDir.absolutePath).usableSpace
         val batteryManager = context.getSystemService(BatteryManager::class.java)
         val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val powerManager = context.getSystemService(PowerManager::class.java)
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            when (manager.currentThermalStatus) {
+            when (powerManager.currentThermalStatus) {
                 0 -> "NONE"
                 1 -> "LIGHT"
                 2 -> "MODERATE"
