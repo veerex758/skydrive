@@ -769,8 +769,12 @@ private fun SettingsScreen(
             "Internet is used for model downloads and, only when enabled, cloud AI task planning. Local inference works without a connection."
         )
         InfoRow(
-            "Permissions",
-            "No AccessibilityService, phone-call, notification-reading or screen-capture permission is requested."
+            "Network permissions",
+            "Internet access downloads the selected model and is used for cloud AI only after you enable it. Network-state access lets SpaceDrive detect a validated connection. Android grants both as normal install-time permissions."
+        )
+        InfoRow(
+            "Sensitive permissions",
+            "No AccessibilityService, phone-call, contacts, calendar, SMS, notification-reading, microphone or screen-capture permission is requested. Email, calendar, alarm and Maps actions open official apps for your review."
         )
         InfoRow(
             "Supported actions",
