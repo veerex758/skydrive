@@ -510,6 +510,28 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun deleteTask(taskId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            stepExecutionMutex.withLock {
+                try {
+                    repository.deleteTask(taskId)
+                    _uiState.update {
+                        it.copy(
+                            latestTaskId = if (it.latestTaskId == taskId) null else it.latestTaskId,
+                            planningError = null
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "Task could not be deleted.")
+                    }
+                }
+            }
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch(Dispatchers.IO) {
             stepExecutionMutex.withLock {
