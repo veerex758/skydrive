@@ -161,6 +161,8 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
     }
 
     override fun close() {
+        // Signal any in-flight native generation before queuing resource teardown.
+        cancelCurrentGeneration()
         runCatching {
             executor.execute {
                 activeConversation?.let {
