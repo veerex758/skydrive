@@ -9,28 +9,30 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Model download remains outside the APK, is user-triggered, and is SHA-256 verified before loading
 - Five app sections: Assistant, Tasks, Models, Activity and Settings
 - Warm Bone / Carbon Ink / Field Green / restrained Copper design system
-- Assisted control: no arbitrary accessibility-driven tapping or silent automation
+- Assisted control: no general AccessibilityService, arbitrary app tapping or silent automation
 
 ## Implemented in this branch
 
 - Jetpack Compose app shell and Graphite & Field light/dark theme
 - LiteRT-LM runtime owner with background initialization, generation cancellation and model release
 - Device RAM/storage profile, model download/progress/cancel, published SHA-256 verification and private model storage
-- Local prompt planner with a strict four-capability allowlist and bounded JSON plan parser
+- Local prompt planner with a strict capability allowlist and bounded JSON plan parser
 - Automatic routing policy: local model first; cloud fallback only after explicit user opt-in and only when configured
 - Local only, Automatic and Cloud only routing preferences persisted in encrypted settings
-- Optional cloud planning gateway with short-lived signed access tokens and server-side provider credentials
+- Optional Vercel cloud planning gateway with short-lived signed access tokens, server-side provider credentials and per-device rate limiting
 - Cloud access tokens encrypted at rest with Android Keystore; provider API credentials are never packaged in the Android APK
 - Strict on-device PlanParser validation remains mandatory for both local and cloud model output
-- Per-step approval UI showing the exact operation value; plan revision hash binding
-- Narrow Android handoffs: open Settings, open browser to HTTPS, open dialer with number prepared (no call), save encrypted private note
+- Per-step approval UI showing operation-specific details and plan revision hash binding
+- Supported Android handoffs: open Settings, dialer preparation, HTTPS links, allowlisted app launching, email drafts, calendar event drafts, Clock alarm drafts and Maps searches
+- Email, calendar, alarm and Maps operations open native apps for user review; SpaceDrive never sends an email, saves an event, confirms an alarm or places a call automatically
+- Private notes saved locally with Android Keystore encryption
 - Room task history and settings encrypted using Android Keystore AES-256-GCM
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
 
 ## Important limitations
 
-This is not unrestricted computer-use automation. It does not read notifications, record screens, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled.
+This is not unrestricted computer-use automation. It does not read notifications, record screens, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
 
 The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. The published memory figures are measurements on other devices and are not an Infinix X6525D benchmark. The app blocks model loading when available RAM is below its current 2,200 MB safety threshold; that threshold must be reviewed using real device measurements.
 
@@ -38,13 +40,13 @@ The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) 
 
 Use JDK 21, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0. LiteRT-LM publishes Java 21 class files, so the build must run on JDK 21; the app's own Java/Kotlin bytecode target remains JVM 17 for Android compatibility.
 
-Set `SPACEDRIVE_CLOUD_AI_URL` in the Android build environment to the deployed HTTPS gateway endpoint. Leave it unset to build a local-only app. GitHub Actions runs unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only.
+Set `SPACEDRIVE_CLOUD_AI_URL` in the Android build environment to the deployed HTTPS gateway endpoint. Leave it unset to build a local-first app with no cloud fallback. GitHub Actions runs cloud type-checking, unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only; the debug APK is signed with the CI debug key and is installable for device testing.
 
 ## Cloud gateway
 
-The optional Vercel gateway lives in `cloud/`. Configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway accepts task text only; it does not accept files, screen captures, notifications, credentials, private notes or saved task history.
+The optional Vercel gateway lives in `cloud/`. Set the Vercel project's root directory to `cloud` and configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway requires an HTTPS provider endpoint, server-side provider key, signed access-token secret and Upstash Redis REST credentials for fail-closed per-device rate limiting.
 
-Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. Before public release, durable rate limiting, usage metering, account-based token issuance/refresh and subscription entitlement checks must be implemented.
+Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; it does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-issued beta tokens and rate limits are not a complete commercial account, subscription or billing system.
 
 ## Release signing
 
@@ -59,4 +61,4 @@ For GitHub Actions, store the keystore as SPACEDRIVE_KEYSTORE_BASE64 and the rem
 
 ## Safety and privacy
 
-Task text, plans, notes, saved preferences and cloud access tokens are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the task text entered for planning may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. No special phone-control permission is requested. All external handoffs remain visible and user-triggered.
+Task text, plans, notes, saved preferences and cloud access tokens are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the current task text may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. The app requests only internet and network-state permissions; it does not request contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions.
