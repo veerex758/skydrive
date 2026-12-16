@@ -18,7 +18,8 @@ class TaskPlanner(
             return Result.failure(IllegalArgumentException("Task requests are limited to 4,000 characters."))
         }
 
-        val cloudAvailable = runCatching { cloudPlanner.isConfigured() }.getOrDefault(false)
+        val cloudConfigured = runCatching { cloudPlanner.isConfigured() }.getOrDefault(false)
+        val cloudAvailable = cloudConfigured && cloudPlanner.hasValidatedInternet()
         return when (
             AiRoutingPolicy.initialRoute(
                 preferences = preferences,
@@ -48,7 +49,7 @@ class TaskPlanner(
             AiRoute.CLOUD -> cloudPlanner.createPlan(cleanRequest)
 
             AiRoute.UNAVAILABLE -> Result.failure(
-                IllegalStateException(unavailableMessage(preferences, modelEngine.isLoaded, cloudAvailable))
+                IllegalStateException(unavailableMessage(preferences, modelEngine.isLoaded, cloudConfigured, cloudAvailable))
             )
         }
     }
@@ -82,20 +83,24 @@ class TaskPlanner(
     private fun unavailableMessage(
         preferences: AiRoutingPreferences,
         localAvailable: Boolean,
+        cloudConfigured: Boolean,
         cloudAvailable: Boolean
     ): String = when (preferences.mode) {
         AiRoutingMode.LOCAL_ONLY ->
             "Load the verified local model to use Local only mode."
         AiRoutingMode.CLOUD_ONLY -> when {
             !preferences.allowCloudAi -> "Enable cloud AI in Settings before selecting Cloud only mode."
-            !cloudAvailable -> "Cloud AI is not configured. Connect your SpaceDrive cloud access token first."
+            !cloudConfigured -> "Cloud AI is not configured. Connect your SpaceDrive cloud access token first."
+            !cloudAvailable -> "Cloud AI needs a validated internet connection."
             else -> "Cloud AI is unavailable."
         }
         AiRoutingMode.AUTOMATIC -> when {
             !preferences.allowCloudAi && !localAvailable ->
                 "Install and load the local model, or enable cloud AI in Settings."
-            preferences.allowCloudAi && !cloudAvailable && !localAvailable ->
+            preferences.allowCloudAi && !cloudConfigured && !localAvailable ->
                 "No AI provider is ready. Load the local model or connect Cloud AI."
+            preferences.allowCloudAi && cloudConfigured && !cloudAvailable && !localAvailable ->
+                "You are offline. Connect to the internet or load the local model."
             else -> "No AI provider is ready for this task."
         }
     }
