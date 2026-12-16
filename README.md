@@ -1,35 +1,51 @@
 # SpaceDrive
 
-SpaceDrive is an Android-first, local-first personal assistant built around assisted control. It is designed to interpret requests on-device, prepare a bounded plan and wait for the user's approval before any supported action is attempted.
+SpaceDrive is a native Android personal assistant built around local inference and deliberate user control. The app proposes a small, validated task plan and waits for approval on each concrete step.
 
-## Product direction
+## Product
 
-- **Platform:** Native Android with Kotlin and Jetpack Compose.
-- **Intelligence:** Local on-device model runtime; no mandatory cloud inference.
-- **Control:** Assisted. The user reviews the exact operation before it can run.
-- **First device target:** Infinix X6525D, Android 14, reported 4 GB RAM.
-- **Design:** Graphite & Field — Warm Bone, Carbon Ink, Field Green and restrained Copper.
-- **Minimum Android version:** Android 8.0 (API 26).
-- **Build target:** Android 16 (API 36).
+- Android app (minSdk 26; compile/target SDK 36)
+- Local model runtime: LiteRT-LM with the Qwen3 0.6B dynamic INT4 model
+- Model download remains outside the APK, is user-triggered, and is SHA-256 verified before loading
+- Five app sections: Assistant, Tasks, Models, Activity and Settings
+- Warm Bone / Carbon Ink / Field Green / restrained Copper design system
+- Assisted control: no arbitrary accessibility-driven tapping or silent automation
 
-## Current implementation status
+## Implemented in this branch
 
-This repository contains a branded Compose foundation, a five-destination app shell, a custom light/dark theme, a typed task lifecycle and a replaceable local-model interface.
+- Jetpack Compose app shell and Graphite & Field light/dark theme
+- LiteRT-LM runtime owner with background initialization, generation cancellation and model release
+- Device RAM/storage profile, model download/progress/cancel, published SHA-256 verification and private model storage
+- Local prompt planner with a strict four-capability allowlist and bounded JSON plan parser
+- Per-step approval UI showing the exact operation value; plan revision hash binding
+- Narrow Android handoffs: open Settings, open browser to HTTPS, open dialer with number prepared (no call), save encrypted private note
+- Room task history and settings encrypted using Android Keystore AES-256-GCM
+- Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
+- Basic model benchmark screen measures this handset's first-chunk latency, aggregate output characters/sec and before/after app PSS
 
-It is **not yet a finished computer-use agent**. The local model runtime is not connected, requests are currently saved as session-only drafts, and no phone actions or screen capture are enabled. The app must not imply that these features are operational until their implementation and tests exist.
+## Important limitations
 
-## Build
+This is not unrestricted computer-use automation. It does not read notifications, record screens, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled.
 
-Use JDK 17, Android SDK Platform 36 and Gradle 8.11.1. GitHub Actions runs unit tests, assembles a debug APK and retains it as the SpaceDrive debug APK artifact.
+The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. The published memory figures are measurements on other devices and are not an Infinix X6525D benchmark. The app blocks model loading when available RAM is below its current 2,200 MB safety threshold; that threshold must be reviewed using real device measurements.
+
+## Build and verify
+
+Use JDK 17, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0.
+
+GitHub Actions runs unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only.
+
+## Release signing
+
+The release build reads signing material only from these environment variables:
+
+- SPACEDRIVE_KEYSTORE_FILE
+- SPACEDRIVE_KEYSTORE_PASSWORD
+- SPACEDRIVE_KEY_ALIAS
+- SPACEDRIVE_KEY_PASSWORD
+
+For GitHub Actions, store the keystore as SPACEDRIVE_KEYSTORE_BASE64 and the remaining three values as protected repository secrets. Never commit the JKS file or passwords. An unsigned release build is not distributable.
 
 ## Safety and privacy
 
-1. Model output never executes actions directly.
-2. A deterministic capability policy validates every proposed operation.
-3. Approval applies only to the exact reviewed plan revision.
-4. High-impact actions require fresh confirmation; critical financial or credential steps remain with the user.
-5. The user can stop an active task.
-6. Screen content, passwords, PINs, OTPs and payment credentials are not sent to a cloud AI service.
-7. Android platform restrictions and Google Play policies are product requirements, not obstacles to bypass.
-
-See docs/ARCHITECTURE.md, docs/SAFETY.md and docs/ROADMAP.md.
+Task text, plans, notes and saved preferences are encrypted at rest with Android Keystore. Model inference is local. Internet permission is used for user-initiated model download. No special phone-control permission is requested. All external handoffs remain visible and user-triggered.

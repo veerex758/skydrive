@@ -1,0 +1,179 @@
+package com.skydive.agent.core
+
+import com.skydive.agent.data.KeystoreVault
+import com.skydive.agent.data.NoteDao
+import com.skydive.agent.data.NoteEntity
+import com.skydive.agent.data.SecureSettingDao
+import com.skydive.agent.data.SecureSettingEntity
+import com.skydive.agent.data.TaskDao
+import com.skydive.agent.data.TaskEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+data class PrivateNote(
+    val id: String,
+    val text: String,
+    val createdAt: Long
+)
+
+class TaskRepository(
+    private val taskDao: TaskDao,
+    private val noteDao: NoteDao,
+    private val settingsDao: SecureSettingDao,
+    private val vault: KeystoreVault
+) {
+    fun observeTasks(): Flow<List<TaskRecord>> =
+        taskDao.observeAll().map { entities ->
+            entities.mapNotNull { entity -> runCatching { entity.toDomain() }.getOrNull() }
+        }
+
+    fun observeNotes(): Flow<List<PrivateNote>> =
+        noteDao.observeAll().map { entities ->
+            entities.mapNotNull { entity ->
+                runCatching {
+                    PrivateNote(entity.id, vault.decrypt(entity.encryptedText), entity.createdAt)
+                }.getOrNull()
+            }
+        }
+
+    suspend fun create(request: String, plan: TaskPlan): TaskRecord {
+        val now = System.currentTimeMillis()
+        val entity = TaskEntity(
+            id = UUID.randomUUID().toString(),
+            encryptedRequest = vault.encrypt(request),
+            encryptedPlan = vault.encrypt(PlanParser.encode(plan)),
+            state = TaskState.NEEDS_REVIEW.name,
+            planRevision = 1,
+            approvedRevision = null,
+            approvedPlanHash = null,
+            createdAt = now,
+            updatedAt = now
+        )
+        taskDao.upsert(entity)
+        return entity.toDomain()
+    }
+
+    suspend fun get(id: String): TaskRecord? =
+        taskDao.findById(id)?.let { runCatching { it.toDomain() }.getOrNull() }
+
+    suspend fun setStepStatus(
+        taskId: String,
+        stepId: String,
+        status: StepStatus,
+        message: String? = null
+    ): TaskRecord? {
+        val entity = taskDao.findById(taskId) ?: return null
+        val current = entity.toDomain()
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { step ->
+                if (step.id == stepId) step.copy(status = status, resultMessage = message) else step
+            }
+        )
+        val terminalStatuses = setOf(
+            StepStatus.VERIFIED, StepStatus.HANDOFF_OPENED, StepStatus.REJECTED
+        )
+        val newState = when {
+            updatedPlan.steps.all { it.status in terminalStatuses } -> TaskState.COMPLETED
+            status == StepStatus.FAILED -> TaskState.FAILED
+            status == StepStatus.UNKNOWN -> TaskState.UNCERTAIN
+            else -> current.state
+        }
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+            state = newState.name,
+            updatedAt = System.currentTimeMillis()
+        )
+        taskDao.upsert(updated)
+        return updated.toDomain()
+    }
+
+    suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
+        val entity = taskDao.findById(taskId) ?: return null
+        val current = entity.toDomain()
+        val revised = current.plan.copy(steps = current.plan.steps.filterNot { it.id == stepId })
+        require(revised.steps.isNotEmpty()) { "A plan must keep at least one step." }
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(revised)),
+            state = TaskState.NEEDS_REVIEW.name,
+            planRevision = current.planRevision + 1,
+            approvedRevision = null,
+            approvedPlanHash = null,
+            updatedAt = System.currentTimeMillis()
+        )
+        taskDao.upsert(updated)
+        return updated.toDomain()
+    }
+
+    suspend fun approveStep(taskId: String, stepId: String): TaskRecord? {
+        val entity = taskDao.findById(taskId) ?: return null
+        val current = entity.toDomain()
+        require(current.state !in setOf(TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED, TaskState.UNCERTAIN)) {
+            "This task is no longer active."
+        }
+        require(current.plan.steps.any { it.id == stepId && it.status == StepStatus.AWAITING_APPROVAL }) {
+            "This step is no longer awaiting approval."
+        }
+        val hash = PlanParser.approvalHash(current.plan)
+        if (current.approvedRevision == current.planRevision &&
+            current.approvedPlanHash != null && current.approvedPlanHash != hash
+        ) {
+            error("The approved plan changed. Review it again before approving another step.")
+        }
+
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { step ->
+                if (step.id == stepId) step.copy(status = StepStatus.APPROVED) else step
+            }
+        )
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+            state = TaskState.APPROVED.name,
+            approvedRevision = current.planRevision,
+            approvedPlanHash = hash,
+            updatedAt = System.currentTimeMillis()
+        )
+        taskDao.upsert(updated)
+        return updated.toDomain()
+    }
+
+    suspend fun addLocalNote(text: String) {
+        noteDao.insert(
+            NoteEntity(
+                id = UUID.randomUUID().toString(),
+                encryptedText = vault.encrypt(text),
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun saveSetting(key: String, value: String) {
+        settingsDao.upsert(
+            SecureSettingEntity(key, vault.encrypt(value), System.currentTimeMillis())
+        )
+    }
+
+    suspend fun loadSetting(key: String): String? =
+        settingsDao.find(key)?.let { vault.decrypt(it.encryptedValue) }
+
+    suspend fun clearHistory() {
+        taskDao.deleteAll()
+        noteDao.deleteAll()
+    }
+
+    suspend fun markInterruptedTasks() {
+        taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
+    }
+
+    private fun TaskEntity.toDomain() = TaskRecord(
+        id = id,
+        request = vault.decrypt(encryptedRequest),
+        plan = PlanParser.decode(vault.decrypt(encryptedPlan)),
+        state = TaskState.valueOf(state),
+        planRevision = planRevision,
+        approvedRevision = approvedRevision,
+        approvedPlanHash = approvedPlanHash,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+}

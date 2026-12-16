@@ -1,47 +1,44 @@
-# SpaceDrive roadmap
+# SpaceDrive roadmap and acceptance status
 
-A milestone is complete only when the implementation, tests and evidence exist.
+A task is complete only when code, tests and appropriate evidence exist.
 
-## Milestone 0 — repository and build foundation
-- [x] Native Android project structure
-- [x] Compose app shell with Assistant, Tasks, Models, Activity and Settings destinations
+## Foundation and runtime
+- [x] Native Compose shell: Assistant, Tasks, Models, Activity, Settings
 - [x] Graphite & Field light/dark theme
-- [x] Typed task lifecycle and approval-revision validation
-- [x] Replaceable local-model interface
-- [ ] Hosted debug APK build passes
-- [ ] Install and launch on the target Infinix Android 14 device
+- [x] LiteRT-LM dependency and runtime owner
+- [x] User-triggered model download with progress, cancel, SHA-256 verification and private storage
+- [x] Model remove/unload lifecycle and memory/storage guards
+- [x] Actual device diagnostics and in-app benchmark routine
+- [ ] Run model download, load and benchmark on Infinix X6525D
 
-## Milestone 1 — device baseline
-- [ ] Capture exact chipset, RAM, free storage and Android build details
-- [ ] Benchmark startup, memory headroom, thermal behaviour and battery impact
-- [ ] Establish minimum supported device profile
+## Planner and control
+- [x] Typed task plan, strict bounded JSON parser and capability allowlist
+- [x] Exact per-step review and approval UI
+- [x] Plan revision and operation hash binding
+- [x] Narrow compliant Android actions
+- [x] Cancellation and no-replay uncertain recovery
+- [ ] Device tests for each handoff and process death
 
-## Milestone 2 — local inference
-- [ ] Compare Android-compatible runtimes and commercially usable licences
-- [ ] Select a compact quantized model compatible with measured target hardware
-- [ ] Implement resumable model download, integrity verification, loading and cancellation
-- [ ] Confirm structured inference works in airplane mode
+## Privacy and persistence
+- [x] Room task and note history
+- [x] Android Keystore AES-GCM encryption for task content, plans, notes and settings
+- [x] Clear local history control
+- [x] Internet permission only for model download; no accessibility or screen capture
+- [ ] Room migration tests and physical-device encryption/reinstall tests
+- [ ] Full privacy policy, support contact and Play Data safety review
 
-## Milestone 3 — safe perception
-- [ ] Review current Android and Google Play policy for each proposed API
-- [ ] Implement only user-consented, policy-compliant perception paths
-- [ ] Add permitted OCR or structured UI metadata where justified
-- [ ] Redact sensitive fields and exclude secure content
+## Verification and performance
+- [x] Unit tests for allowlist, malformed/unsafe plan rejection and approval hash invariance
+- [ ] CI test/lint/debug/release compile passes for this branch
+- [ ] Infinix cold launch, model load, latency, app PSS, available RAM, thermal and battery measurements
+- [ ] Airplane-mode inference after the model is installed
+- [ ] Security review of downloaded model integrity and Keystore lifecycle
+- [ ] Multi-device Android compatibility review
 
-## Milestone 4 — assisted actions
-- [ ] Define a narrow capability registry
-- [ ] Implement deterministic validation and explicit per-action approval
-- [ ] Add cancellation, bounded retries and post-action verification
-- [ ] Add durable audit history and recovery
-
-## Milestone 5 — beta readiness
-- [ ] Functional, security, privacy and physical-device testing
-- [ ] Crash, battery, memory and thermal testing
-- [ ] Privacy policy, terms and support process
-- [ ] Distribution review for Play Store and direct APK
-
-## Milestone 6 — commercial release
-- [ ] Validate free and paid product tiers with users
-- [ ] Optional account/licensing service, separate from private task content
-- [ ] Billing, purchase restoration and entitlement lifecycle
-- [ ] Release signing, secure update process, support and incident response
+## Commercial release
+- [x] Conditional release signing configuration that reads owner-supplied secrets only
+- [x] Release APK and Android App Bundle build jobs
+- [x] Artifact SHA-256 checksums
+- [ ] Owner configures a private upload keystore and protected CI secrets
+- [ ] Signed AAB/APK verification and Google Play developer/policy review
+- [ ] Store listing, privacy policy, support and staged rollout

@@ -2,36 +2,32 @@
 
 ## Product boundary
 
-SpaceDrive is an Android-first assistant with on-device inference and assisted control. A model may interpret a request and propose a plan. Deterministic application code validates every capability, target and argument. The user approves the exact plan revision before any supported action can run.
+SpaceDrive is an Android-first assistant with on-device inference and assisted control. The model proposes a plan; deterministic code validates every capability and argument; the user approves the exact operation before the app makes a supported handoff.
 
-## Current implementation
+## Implemented architecture
 
-- **Presentation:** Jetpack Compose foundation with Assistant, Tasks, Models, Activity and Settings destinations.
-- **Task domain:** Typed task lifecycle with deterministic transition validation and approval-revision binding.
-- **Local model boundary:** LocalModelEngine interface and typed structured-plan contract. No runtime implementation is connected yet.
-- **History:** Session-only draft/activity state in the current foundation build. Persistent encrypted history remains open.
-- **Platform adapters:** No arbitrary app-control adapter or screen-capture service is enabled.
+1. Presentation: Jetpack Compose Assistant, Tasks, Models, Activity and Settings destinations.
+2. Model runtime: LiteRT-LM Engine on a dedicated single-thread executor; request-scoped Conversations; CPU backend for the first Infinix profile.
+3. Model assets: user-triggered Android DownloadManager flow, app-specific download staging, exact size and SHA-256 checks, private app storage and removable model file.
+4. Device profile: Android build, ABI, total/available RAM, app heap class, app PSS and free app storage.
+5. Task planner: strict JSON parser, maximum five steps, four-capability allowlist, fixed risk assignment and HTTPS/phone-number validation.
+6. Approval: each step is explicitly approved; approval is associated with the plan revision and a hash of operation content.
+7. Platform adapters: Android intents for Settings, HTTPS browser handoff and dialer handoff; direct encrypted Room insert for private notes.
+8. Storage: Room task and notes database; AES-256-GCM encryption with an Android Keystore-backed key; preferences encrypted the same way.
 
-## Planned layers
+## Low-memory profile
 
-1. **Presentation** — Compose assistant, proposal, approval, stop and history UI.
-2. **Task orchestration** — finite-state task lifecycle, cancellation, timeouts and bounded retries.
-3. **Model interface** — local model adapter; no remote inference endpoint.
-4. **Perception** — permitted Android APIs and user-consented screen capture/OCR only where allowed.
-5. **Policy** — capability allowlist, risk classification, confirmation rules and audit events.
-6. **Platform adapters** — narrowly scoped Android intents, app-specific APIs and other compliant paths.
-7. **Storage** — local preferences, task metadata and minimal audit history.
+The first target is the Infinix X6525D, Android 14, with 4 GB RAM reported by the user. The app measures actual memory on-device before model loading. The current guard requires at least 2,200 MB available RAM; model loading can still fail on real hardware and must be benchmarked. Model files are not bundled in the APK.
 
-## Low-memory target
+## Recovery and trust
 
-The first test target is an Infinix X6525D running Android 14 with a reported 4 GB RAM. Verify the exact chipset, available memory, ABI and free storage on-device before selecting a model.
+- Approval is tied to the exact reviewed operation and plan revision.
+- Plan edits invalidate prior approval.
+- Approved/running tasks become UNCERTAIN after process restart and are not replayed automatically.
+- Saving a private note can be confirmed by the Room write.
+- External app intents produce HANDOFF_OPENED, not a false claim that the action inside another app succeeded.
+- Critical financial, credential and security actions are not exposed as capabilities.
 
-- Compare compact quantized language models; sub-2B parameters is an evaluation range, not a performance promise.
-- Do not keep a vision model resident on the 4 GB target.
-- Prefer permitted structured UI information or OCR before visual-model inference.
-- Load models on demand and release resources when idle.
-- Verify commercial-use licences, provenance and checksums before offering a model.
+## Android policy constraint
 
-## Platform constraint
-
-General-purpose autonomous computer-use agents using Android Accessibility APIs may not qualify for Google Play distribution. Do not bypass Android restrictions or misclassify the app as an accessibility tool. Complete API, disclosure and store-policy review before enabling automation. Direct APK distribution is not permission to bypass platform safeguards.
+No general-purpose AccessibilityService or silent screen capture is enabled. SpaceDrive does not claim to be an accessibility tool. Direct APK distribution is not a way to bypass Android or app-store restrictions. Review current Android and Play policy before extending capability scope.

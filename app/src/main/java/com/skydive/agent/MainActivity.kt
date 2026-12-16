@@ -1,10 +1,21 @@
 package com.skydive.agent
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -14,24 +25,59 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import com.skydive.agent.core.CapabilityId
+import com.skydive.agent.core.PlanStep
+import com.skydive.agent.core.PrivateNote
+import com.skydive.agent.core.RiskLevel
+import com.skydive.agent.core.SpaceDriveUiState
+import com.skydive.agent.core.SpaceDriveViewModel
+import com.skydive.agent.core.StepStatus
+import com.skydive.agent.core.TaskRecord
 import com.skydive.agent.ui.theme.SpaceDriveTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SpaceDriveTheme { SpaceDriveApp() } }
+        val appViewModel = ViewModelProvider(this)[SpaceDriveViewModel::class.java]
+        setContent {
+            val state by appViewModel.uiState.collectAsState()
+            SpaceDriveTheme(darkTheme = state.darkTheme) {
+                SpaceDriveApp(appViewModel, state)
+            }
+        }
     }
 }
 
@@ -43,13 +89,9 @@ private enum class Destination(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
 
-private data class TaskDraft(val id: String, val request: String, val createdAtMillis: Long)
-
 @Composable
-private fun SpaceDriveApp() {
+private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiState) {
     var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
-    val drafts = remember { mutableStateListOf<TaskDraft>() }
-    val activity = remember { mutableStateListOf<String>() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -72,97 +114,471 @@ private fun SpaceDriveApp() {
         }
     ) { padding ->
         when (Destination.valueOf(selected)) {
-            Destination.ASSISTANT -> AssistantScreen(Modifier.padding(padding), drafts.size) { request ->
-                drafts.add(0, TaskDraft(UUID.randomUUID().toString(), request, System.currentTimeMillis()))
-                activity.add(0, "Saved a new task draft")
-                selected = Destination.TASKS.name
-            }
-            Destination.TASKS -> TasksScreen(Modifier.padding(padding), drafts)
-            Destination.MODELS -> ModelsScreen(Modifier.padding(padding))
-            Destination.ACTIVITY -> ActivityScreen(
-                Modifier.padding(padding), activity, drafts,
-                onClear = { drafts.clear(); activity.clear() }
+            Destination.ASSISTANT -> AssistantScreen(
+                Modifier.padding(padding),
+                state,
+                onPlan = viewModel::planTask,
+                onCancel = viewModel::cancelTaskPlanning,
+                onOpenModels = { selected = Destination.MODELS.name }
             )
-            Destination.SETTINGS -> SettingsScreen(Modifier.padding(padding))
+            Destination.TASKS -> TasksScreen(
+                Modifier.padding(padding),
+                state.tasks,
+                onApprove = viewModel::approveAndExecute,
+                onReject = viewModel::rejectStep,
+                onRemove = viewModel::removeStep
+            )
+            Destination.MODELS -> ModelsScreen(
+                Modifier.padding(padding),
+                state,
+                onDownload = viewModel::downloadModel,
+                onCancelDownload = viewModel::cancelDownload,
+                onLoad = viewModel::loadModel,
+                onUnload = viewModel::unloadModel,
+                onBenchmark = viewModel::runBenchmark,
+                onRemove = viewModel::removeModel,
+                onRefresh = viewModel::refreshDeviceProfile
+            )
+            Destination.ACTIVITY -> ActivityScreen(
+                Modifier.padding(padding), state.tasks, state.notes
+            )
+            Destination.SETTINGS -> SettingsScreen(
+                Modifier.padding(padding),
+                state,
+                onThemeChange = viewModel::setDarkTheme,
+                onClearHistory = viewModel::clearHistory
+            )
         }
     }
 }
 
 @Composable
-private fun AssistantScreen(modifier: Modifier, draftCount: Int, onSaveDraft: (String) -> Unit) {
+private fun AssistantScreen(
+    modifier: Modifier,
+    state: SpaceDriveUiState,
+    onPlan: (String) -> Unit,
+    onCancel: () -> Unit,
+    onOpenModels: () -> Unit
+) {
     var request by rememberSaveable { mutableStateOf("") }
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        BrandHeader()
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("A calmer way to get things done.", style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-            Text("Your personal assistant, built around local intelligence and your control.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        StatusPanel("SpaceDrive foundation",
-            "The app shell is ready. Local AI setup and supported phone actions are still being built.",
-            "MODEL NOT INSTALLED")
-        Card(shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("New task", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("Capture what you need. In this build, requests are saved as drafts; no action is run.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = request, onValueChange = { request = it },
-                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5,
-                    shape = RoundedCornerShape(10.dp),
-                    placeholder = { Text("Describe a task in your own words…") }
-                )
-                Button(
-                    onClick = {
-                        val clean = request.trim()
-                        if (clean.isNotEmpty()) { onSaveDraft(clean); request = "" }
-                    },
-                    enabled = request.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) { Text("Save task draft") }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SmallMetric("Drafts", draftCount.toString(), Modifier.weight(1f))
-            SmallMetric("Control", "Assisted", Modifier.weight(1f))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Eyebrow("PRODUCT PRINCIPLES")
-            Text("Local by default. Clear before action. You stay in charge.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
 
-@Composable
-private fun TasksScreen(modifier: Modifier, drafts: List<TaskDraft>) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        PageHeading("WORKSPACE", "Your tasks", "Requests captured for later planning and review.")
-        if (drafts.isEmpty()) EmptyState("No drafts yet", "Tasks you save from Assistant will appear here.")
-        else drafts.forEach { draft ->
-            Card(shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("DRAFT", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        Text(formatTime(draft.createdAtMillis), style = MaterialTheme.typography.labelSmall,
+        BrandHeader()
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "A calmer way to get things done.",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                "Describe a task. SpaceDrive prepares a plan locally and waits for your approval.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        StatusPanel(
+            if (state.modelLoaded) "Local AI is ready" else "Local AI is not loaded",
+            state.modelStatus,
+            if (state.modelLoaded) "ON-DEVICE MODEL READY" else "LOCAL MODEL STATUS"
+        )
+
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("New task", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = request,
+                    onValueChange = { request = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(10.dp),
+                    placeholder = { Text("Try: Open Android settings…") }
+                )
+                Button(
+                    onClick = { onPlan(request); request = "" },
+                    enabled = request.isNotBlank() && !state.planning && state.modelLoaded,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text(if (state.planning) "Preparing a local plan…" else "Prepare task plan") }
+
+                if (state.planning) {
+                    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                        Text("Stop planning")
+                    }
+                }
+                state.planningError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (!state.modelLoaded) {
+                    OutlinedButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
+                        Text("Set up local model")
+                    }
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SmallMetric("Saved tasks", state.tasks.size.toString(), Modifier.weight(1f))
+            SmallMetric("Control", "Assisted", Modifier.weight(1f))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Eyebrow("CONTROL BOUNDARY")
+            Text(
+                "No action runs in the background. Review each exact step before approving it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasksScreen(
+    modifier: Modifier,
+    tasks: List<TaskRecord>,
+    onApprove: (String, String) -> Unit,
+    onReject: (String, String) -> Unit,
+    onRemove: (String, String) -> Unit
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        PageHeading("WORKSPACE", "Your tasks", "Review the proposed steps and approve only the ones you want.")
+        if (tasks.isEmpty()) {
+            EmptyState("No tasks yet", "Create a task in Assistant. Saved plans stay on this device.")
+        } else {
+            tasks.forEach { task -> TaskCard(task, onApprove, onReject, onRemove) }
+        }
+    }
+}
+
+@Composable
+private fun TaskCard(
+    task: TaskRecord,
+    onApprove: (String, String) -> Unit,
+    onReject: (String, String) -> Unit,
+    onRemove: (String, String) -> Unit
+) {
+    var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(task.state.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Revision " + task.planRevision, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(task.plan.summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(task.request, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            task.plan.steps.forEachIndexed { index, step ->
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        "STEP " + (index + 1) + " · " + step.capability.name.replace('_', ' '),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(step.target, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(step.rationale, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    step.value?.let { value ->
+                        Card(
+                            shape = RoundedCornerShape(8.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (step.capability == CapabilityId.SAVE_LOCAL_NOTE) "EXACT NOTE CONTENT"
+                                    else if (step.capability == CapabilityId.OPEN_DIALER) "NUMBER TO PREPARE"
+                                    else "EXACT VALUE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(value, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    Text(
+                        "Risk: " + step.risk.name + " · " + step.status.name.replace('_', ' '),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (step.status == StepStatus.FAILED || step.status == StepStatus.UNKNOWN)
+                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    step.resultMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(draft.request, style = MaterialTheme.typography.bodyLarge)
-                    Text("Planning is unavailable until a local model is installed.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    if (step.status == StepStatus.AWAITING_APPROVAL) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (step.risk == RiskLevel.MEDIUM) confirmStep = step
+                                    else onApprove(task.id, step.id)
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(approvalLabel(step)) }
+                            OutlinedButton(onClick = { onReject(task.id, step.id) }) {
+                                Text("Reject")
+                            }
+                        }
+                        if (task.plan.steps.size > 1) {
+                            TextButton(onClick = { onRemove(task.id, step.id) }) {
+                                Text("Remove this step and review again")
+                            }
+                        }
+                    } else if (step.status == StepStatus.APPROVED || step.status == StepStatus.ATTEMPTED) {
+                        Text(
+                            "Approved or attempted. SpaceDrive will not repeat this step automatically after an interruption.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            if (task.state.name == "UNCERTAIN") {
+                Text(
+                    "The app stopped while this task was in progress. Check the external app before creating a new request.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (task.plan.limitations.isNotEmpty()) {
+                Text(
+                    "Limitations: " + task.plan.limitations.joinToString("; "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    confirmStep?.let { step ->
+        AlertDialog(
+            onDismissRequest = { confirmStep = null },
+            title = { Text("Confirm dialer handoff") },
+            text = {
+                Text(
+                    "SpaceDrive will open the phone dialer with " + (step.value ?: "the number") +
+                        " prepared. It will not place a call."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { confirmStep = null; onApprove(task.id, step.id) }) {
+                    Text("Approve and open dialer")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStep = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ModelsScreen(
+    modifier: Modifier,
+    state: SpaceDriveUiState,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onLoad: () -> Unit,
+    onUnload: () -> Unit,
+    onBenchmark: () -> Unit,
+    onRemove: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    var confirmDownload by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        PageHeading(
+            "ON-DEVICE INTELLIGENCE",
+            "Model library",
+            "SpaceDrive uses a model stored on this phone. The model is never bundled into the APK."
+        )
+        StatusPanel(
+            "Qwen3 0.6B · dynamic INT4",
+            "328 MiB model artifact · Apache 2.0 · LiteRT-LM 0.19.0 · CPU backend",
+            if (state.modelLoaded) "LOADED IN MEMORY" else if (state.modelInstalled) "INSTALLED" else "NOT INSTALLED"
+        )
+        Text(state.modelStatus, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (state.modelBusy || state.downloadId != null) {
+            LinearProgressIndicator(
+                progress = { state.downloadProgress.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                if (state.downloadId != null) state.downloadProgress.toString() + "% downloaded" else "Working…",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
+        if (!state.modelInstalled && state.downloadId == null) {
+            Button(
+                onClick = { confirmDownload = true },
+                enabled = !state.modelBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Download local model · ~343 MB") }
+        }
+        if (state.downloadId != null) {
+            OutlinedButton(onClick = onCancelDownload, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancel download")
+            }
+        }
+        if (state.modelInstalled && !state.modelLoaded) {
+            Button(onClick = onLoad, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
+                Text("Verify and load model")
+            }
+        }
+        if (state.modelLoaded) {
+            Button(onClick = onBenchmark, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
+                Text("Benchmark on this device")
+            }
+            OutlinedButton(onClick = onUnload, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
+                Text("Unload model and release memory")
+            }
+        }
+        if (state.modelInstalled) {
+            TextButton(onClick = { confirmRemove = true }, enabled = !state.modelBusy) {
+                Text("Remove model from this device")
+            }
+        }
+
+        state.benchmarkReport?.let {
+            StatusPanel("Latest device benchmark", it, "MEASURED ON THIS DEVICE")
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Eyebrow("DEVICE PROFILE")
+            Text(state.deviceReport, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
+                Text("Refresh device diagnostics")
+            }
+        }
+        Text(
+            "The first model load is blocked unless the device reports at least 2,200 MB available RAM. " +
+                "The published reference memory figures are from other devices; your Infinix must be benchmarked separately.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (confirmDownload) {
+        AlertDialog(
+            onDismissRequest = { confirmDownload = false },
+            title = { Text("Download a ~343 MB model?") },
+            text = {
+                Text("SpaceDrive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
+            },
+            confirmButton = {
+                Button(onClick = { confirmDownload = false; onDownload() }) { Text("Download model") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDownload = false }) { Text("Not now") }
+            }
+        )
+    }
+
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Remove local model?") },
+            text = { Text("The model file will be deleted from this device. Your saved task history will remain.") },
+            confirmButton = {
+                Button(onClick = { confirmRemove = false; onRemove() }) { Text("Remove model") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ActivityScreen(
+    modifier: Modifier,
+    tasks: List<TaskRecord>,
+    notes: List<PrivateNote>
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        PageHeading(
+            "LOCAL RECORD",
+            "Activity",
+            "Task requests, approval receipts and private notes are stored encrypted on this device."
+        )
+        if (tasks.isEmpty() && notes.isEmpty()) {
+            EmptyState("No activity yet", "Saved tasks and local notes will appear here.")
+        }
+        if (tasks.isNotEmpty()) {
+            Eyebrow("TASK HISTORY")
+            tasks.forEach { task ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(task.state.name.replace('_', ' '), color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(task.plan.summary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(task.request, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        task.plan.steps.forEach { step ->
+                            Text(
+                                step.capability.name + " · " + step.status.name +
+                                    (step.resultMessage?.let { " · " + it } ?: ""),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (notes.isNotEmpty()) {
+            Eyebrow("PRIVATE NOTES")
+            notes.forEach { note ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(note.text, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            formatDate(note.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -170,70 +586,103 @@ private fun TasksScreen(modifier: Modifier, drafts: List<TaskDraft>) {
 }
 
 @Composable
-private fun ModelsScreen(modifier: Modifier) {
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        PageHeading("ON-DEVICE INTELLIGENCE", "Model library",
-            "Choose and manage the intelligence that runs on your device.")
-        StatusPanel("No model installed",
-            "The local model manager is not connected yet. No cloud AI service is used as a substitute.",
-            "SETUP PENDING")
-        InfoRow("Device-first", "The first target is an Android 14 phone with 4 GB RAM. Models will be benchmarked against real device limits.")
-        InfoRow("Verified downloads", "Future model packages must include licence information, provenance and a SHA-256 integrity check.")
-        InfoRow("User-controlled storage", "Model files will be stored privately and removable from the device.")
-    }
-}
-
-@Composable
-private fun ActivityScreen(
-    modifier: Modifier, activity: List<String>, drafts: List<TaskDraft>, onClear: () -> Unit
+private fun SettingsScreen(
+    modifier: Modifier,
+    state: SpaceDriveUiState,
+    onThemeChange: (Boolean) -> Unit,
+    onClearHistory: () -> Unit
 ) {
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        PageHeading("LOCAL RECORD", "Activity", "A clear record of what SpaceDrive has done in this session.")
-        StatusPanel("Session-only history",
-            "This foundation build keeps drafts and activity in memory. Persistent encrypted history is not implemented yet.",
-            "NOT PERSISTED")
-        if (activity.isEmpty() && drafts.isEmpty()) EmptyState("Nothing to show", "Your session activity will appear here as you use the app.")
-        else activity.forEach { InfoRow(it, "Recorded locally for this app session.") }
-        if (activity.isNotEmpty() || drafts.isNotEmpty()) {
-            OutlinedButton(onClick = onClear, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)) { Text("Clear session history") }
-        }
-    }
-}
+    val context = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
 
-@Composable
-private fun SettingsScreen(modifier: Modifier) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        PageHeading("PREFERENCES", "Settings and privacy",
-            "Transparent controls for the information SpaceDrive uses.")
-        InfoRow("Private by default", "The core product is designed for local inference. This starter build does not upload task drafts.")
-        InfoRow("No background screen capture", "SpaceDrive does not record or monitor your screen in this build.")
-        InfoRow("Permissions", "No special phone-control permissions are requested by this foundation build.")
-        InfoRow("Application version", "0.2.0 · Android foundation build")
-        Text("Some privacy and data-management controls are still under development. Current session history is cleared when the app process ends.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PageHeading(
+            "PREFERENCES",
+            "Settings and privacy",
+            "Local task content and preference values are encrypted with an Android Keystore key."
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Dark appearance", fontWeight = FontWeight.SemiBold)
+                Text("Remember this choice on this device.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = state.darkTheme, onCheckedChange = onThemeChange)
+        }
+        InfoRow(
+            "Network",
+            "Internet access is used to download the explicitly selected local model. Inference runs on the device."
+        )
+        InfoRow(
+            "Permissions",
+            "No AccessibilityService, phone-call, notification-reading or screen-capture permission is requested."
+        )
+        InfoRow(
+            "Supported actions",
+            "Open Android Settings, prepare the dialer without calling, open HTTPS links, and save private local notes."
+        )
+        InfoRow(
+            "App data",
+            "Task requests, plans, notes and settings are encrypted with AES-GCM using Android Keystore."
+        )
+        OutlinedButton(
+            onClick = {
+                val intent = Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.packageName)
+                )
+                context.startActivity(intent)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Open Android app permissions") }
+        OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Clear task and note history")
+        }
+        Text(
+            "Version 0.3.0 · SpaceDrive Android",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear local history?") },
+            text = {
+                Text("Saved tasks and private notes will be deleted. Your installed model and appearance setting will remain.")
+            },
+            confirmButton = {
+                Button(onClick = { confirmClear = false; onClearHistory() }) { Text("Clear history") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
 @Composable
 private fun BrandHeader() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.onBackground, RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center) {
-            Text("S", color = MaterialTheme.colorScheme.background,
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Box(
+            Modifier.size(42.dp).background(MaterialTheme.colorScheme.onBackground, RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "S",
+                color = MaterialTheme.colorScheme.background,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("SPACEDRIVE", style = MaterialTheme.typography.titleMedium,
@@ -263,8 +712,10 @@ private fun Eyebrow(value: String) {
 
 @Composable
 private fun StatusPanel(title: String, body: String, tag: String) {
-    Card(shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tag, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -278,8 +729,11 @@ private fun StatusPanel(title: String, body: String, tag: String) {
 
 @Composable
 private fun SmallMetric(label: String, value: String, modifier: Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -296,14 +750,19 @@ private fun InfoRow(title: String, body: String) {
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text(body, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)))
+        Spacer(
+            Modifier.fillMaxWidth().height(1.dp)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        )
     }
 }
 
 @Composable
 private fun EmptyState(title: String, body: String) {
-    Card(shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(body, style = MaterialTheme.typography.bodyMedium,
@@ -312,5 +771,12 @@ private fun EmptyState(title: String, body: String) {
     }
 }
 
-private fun formatTime(timestamp: Long): String =
-    SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+private fun approvalLabel(step: PlanStep): String = when (step.capability) {
+    CapabilityId.OPEN_SETTINGS -> "Approve & open settings"
+    CapabilityId.OPEN_DIALER -> "Review dialer action"
+    CapabilityId.OPEN_WEB_LINK -> "Approve & open link"
+    CapabilityId.SAVE_LOCAL_NOTE -> "Approve & save note"
+}
+
+private fun formatDate(timestamp: Long): String =
+    SimpleDateFormat("d MMM yyyy · h:mm a", Locale.getDefault()).format(Date(timestamp))
