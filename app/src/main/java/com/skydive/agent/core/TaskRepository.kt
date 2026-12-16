@@ -178,6 +178,22 @@ class TaskRepository(
     suspend fun loadSetting(key: String): String? =
         settingsDao.find(key)?.let { vault.decrypt(it.encryptedValue) }
 
+    suspend fun deleteTask(id: String): Boolean {
+        val entity = taskDao.findById(id) ?: return false
+        val task = entity.toDomain()
+        require(task.state in setOf(
+            TaskState.NEEDS_REVIEW,
+            TaskState.COMPLETED,
+            TaskState.REJECTED,
+            TaskState.FAILED,
+            TaskState.CANCELLED
+        )) {
+            "This task cannot be deleted while its action is active or its outcome is uncertain."
+        }
+        taskDao.deleteById(id)
+        return true
+    }
+
     suspend fun clearHistory() {
         taskDao.deleteAll()
         noteDao.deleteAll()
