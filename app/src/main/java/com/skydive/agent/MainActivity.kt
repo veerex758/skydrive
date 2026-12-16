@@ -324,9 +324,7 @@ private fun TaskCard(
                         ) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    if (step.capability == CapabilityId.SAVE_LOCAL_NOTE) "EXACT NOTE CONTENT"
-                                    else if (step.capability == CapabilityId.OPEN_DIALER) "NUMBER TO PREPARE"
-                                    else "EXACT VALUE",
+                                    operationValueLabel(step),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary
@@ -399,16 +397,11 @@ private fun TaskCard(
     confirmStep?.let { step ->
         AlertDialog(
             onDismissRequest = { confirmStep = null },
-            title = { Text("Confirm dialer handoff") },
-            text = {
-                Text(
-                    "Skydive will open the phone dialer with " + (step.value ?: "the number") +
-                        " prepared. It will not place a call."
-                )
-            },
+            title = { Text(confirmationTitle(step)) },
+            text = { Text(confirmationBody(step)) },
             confirmButton = {
                 Button(onClick = { confirmStep = null; onApprove(task.id, step.id) }) {
-                    Text("Approve and open dialer")
+                    Text(confirmationAction(step))
                 }
             },
             dismissButton = {
@@ -930,6 +923,60 @@ private fun approvalLabel(step: PlanStep): String = when (step.capability) {
     CapabilityId.OPEN_DIALER -> "Review dialer action"
     CapabilityId.OPEN_WEB_LINK -> "Approve & open link"
     CapabilityId.SAVE_LOCAL_NOTE -> "Approve & save note"
+    CapabilityId.OPEN_SUPPORTED_APP -> "Approve & open app"
+    CapabilityId.COMPOSE_EMAIL -> "Review email draft"
+    CapabilityId.CREATE_CALENDAR_EVENT -> "Review calendar event"
+    CapabilityId.SET_ALARM -> "Review alarm"
+    CapabilityId.OPEN_MAPS_SEARCH -> "Review Maps search"
+}
+
+private fun confirmationTitle(step: PlanStep): String = when (step.capability) {
+    CapabilityId.OPEN_DIALER -> "Confirm dialer handoff"
+    CapabilityId.COMPOSE_EMAIL -> "Confirm email draft"
+    CapabilityId.CREATE_CALENDAR_EVENT -> "Confirm calendar draft"
+    CapabilityId.SET_ALARM -> "Confirm alarm handoff"
+    CapabilityId.OPEN_MAPS_SEARCH -> "Confirm Maps handoff"
+    else -> "Confirm action"
+}
+
+private fun confirmationBody(step: PlanStep): String = when (step.capability) {
+    CapabilityId.OPEN_DIALER ->
+        "SpaceDrive will open the phone dialer with the reviewed number prepared. It will not place a call.\n\n" +
+            PlanParser.displayValue(step)
+    CapabilityId.COMPOSE_EMAIL ->
+        "SpaceDrive will open an email draft addressed to the recipient shown below. Nothing will be sent; review and send it yourself in your email app.\n\n" +
+            PlanParser.displayValue(step)
+    CapabilityId.CREATE_CALENDAR_EVENT ->
+        "SpaceDrive will open a calendar event draft. The event is not saved until you confirm it in your calendar app.\n\n" +
+            PlanParser.displayValue(step)
+    CapabilityId.SET_ALARM ->
+        "SpaceDrive will open the Clock app with the proposed time. The alarm is not set until you confirm it in Clock.\n\n" +
+            PlanParser.displayValue(step)
+    CapabilityId.OPEN_MAPS_SEARCH ->
+        "SpaceDrive will open a Maps app with this search query. The Maps provider may process the query.\n\n" +
+            PlanParser.displayValue(step)
+    else -> "Review this action before continuing."
+}
+
+private fun confirmationAction(step: PlanStep): String = when (step.capability) {
+    CapabilityId.OPEN_DIALER -> "Approve and open dialer"
+    CapabilityId.COMPOSE_EMAIL -> "Approve and open draft"
+    CapabilityId.CREATE_CALENDAR_EVENT -> "Approve and open calendar"
+    CapabilityId.SET_ALARM -> "Approve and open Clock"
+    CapabilityId.OPEN_MAPS_SEARCH -> "Approve and open Maps"
+    else -> "Approve"
+}
+
+private fun operationValueLabel(step: PlanStep): String = when (step.capability) {
+    CapabilityId.OPEN_DIALER -> "NUMBER TO PREPARE"
+    CapabilityId.SAVE_LOCAL_NOTE -> "EXACT NOTE CONTENT"
+    CapabilityId.OPEN_SUPPORTED_APP -> "SUPPORTED APP"
+    CapabilityId.COMPOSE_EMAIL -> "EMAIL DRAFT - NOT SENT"
+    CapabilityId.CREATE_CALENDAR_EVENT -> "CALENDAR EVENT - DRAFT ONLY"
+    CapabilityId.SET_ALARM -> "ALARM - REQUIRES CLOCK CONFIRMATION"
+    CapabilityId.OPEN_MAPS_SEARCH -> "MAPS SEARCH QUERY"
+    CapabilityId.OPEN_SETTINGS -> "DESTINATION"
+    CapabilityId.OPEN_WEB_LINK -> "HTTPS DESTINATION"
 }
 
 private fun formatDate(timestamp: Long): String =
