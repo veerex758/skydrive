@@ -31,7 +31,7 @@ object PlanParser {
             }
             val rationale = raw.optString("rationale").trim().take(240)
             val value = raw.optString("value").takeIf { it.isNotBlank() && it != "null" }
-            val target = validateTarget(capability, raw.optString("target"), value)
+            val target = validateTarget(capability, value)
             val risk = if (capability == CapabilityId.OPEN_DIALER) RiskLevel.MEDIUM else RiskLevel.LOW
 
             steps += PlanStep(
@@ -61,7 +61,7 @@ object PlanParser {
         return text.substring(start, end + 1)
     }
 
-    private fun validateTarget(capability: CapabilityId, modelTarget: String, value: String?): String =
+    private fun validateTarget(capability: CapabilityId, value: String?): String =
         when (capability) {
             CapabilityId.OPEN_SETTINGS -> "Android system settings"
             CapabilityId.OPEN_DIALER -> {
@@ -89,8 +89,8 @@ object PlanParser {
                 require(!value.isNullOrBlank() && value.length <= MAX_TEXT) {
                     "A local note must contain between 1 and 4000 characters."
                 }
-                modelTarget.takeIf { it.isNotBlank() && it != "null" }
-                    ?.take(100) ?: "Save a private note"
+                // The model must not be able to disguise the operation's actual destination.
+                "Save a private note"
             }
         }
 
