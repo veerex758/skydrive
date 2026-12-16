@@ -1,5 +1,9 @@
 name: Android CI
 
+concurrency:
+  group: spacedrive-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, "feature/**"]
@@ -38,6 +42,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.1"
+
+      - name: Set up Node.js for cloud gateway checks
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Type-check cloud gateway
+        working-directory: cloud
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
 
       - name: Restore protected release upload key
         if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}
