@@ -50,6 +50,9 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: TaskEntity)
 
+    @Query("DELETE FROM task_records WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM task_records")
     suspend fun deleteAll()
 
