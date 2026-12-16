@@ -18,7 +18,13 @@ class TaskPlanner(
             return Result.failure(IllegalArgumentException("Task requests are limited to 4,000 characters."))
         }
 
-        val cloudConfigured = runCatching { cloudPlanner.isConfigured() }.getOrDefault(false)
+        val cloudConfigured = try {
+            cloudPlanner.isConfigured()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         val cloudAvailable = cloudConfigured && cloudPlanner.hasValidatedInternet()
         return when (
             AiRoutingPolicy.initialRoute(
