@@ -15,7 +15,11 @@ class TaskLifecycleTest {
         val review = TaskStateMachine.transition(planning, TaskState.NEEDS_REVIEW)!!
         val approved = TaskStateMachine.approveReviewedPlan(review)!!
         assertTrue(approved.hasCurrentApproval)
-        assertEquals(TaskState.RUNNING, TaskStateMachine.transition(approved, TaskState.RUNNING)?.state)
+        val running = TaskStateMachine.transition(approved, TaskState.RUNNING)!!
+        assertEquals(TaskState.RUNNING, running.state)
+        val paused = TaskStateMachine.transition(running, TaskState.PAUSED)!!
+        assertTrue(paused.hasCurrentApproval)
+        assertEquals(TaskState.RUNNING, TaskStateMachine.transition(paused, TaskState.RUNNING)?.state)
     }
 
     @Test

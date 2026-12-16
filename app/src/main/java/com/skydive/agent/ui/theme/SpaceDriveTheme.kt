@@ -27,7 +27,6 @@ private val LightColors = lightColorScheme(
     surfaceVariant = Color(0xFFE8E7E0), onSurfaceVariant = Slate,
     outline = Mist, error = Brick, onError = Color.White
 )
-
 private val DarkColors = darkColorScheme(
     primary = SoftFieldGreen, onPrimary = CarbonInk,
     secondary = SoftCopper, onSecondary = CarbonInk,

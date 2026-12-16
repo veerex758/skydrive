@@ -4,16 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,25 +14,9 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,9 +72,7 @@ private fun SpaceDriveApp() {
         }
     ) { padding ->
         when (Destination.valueOf(selected)) {
-            Destination.ASSISTANT -> AssistantScreen(
-                Modifier.padding(padding), drafts.size
-            ) { request ->
+            Destination.ASSISTANT -> AssistantScreen(Modifier.padding(padding), drafts.size) { request ->
                 drafts.add(0, TaskDraft(UUID.randomUUID().toString(), request, System.currentTimeMillis()))
                 activity.add(0, "Saved a new task draft")
                 selected = Destination.TASKS.name
@@ -116,10 +89,10 @@ private fun SpaceDriveApp() {
 }
 
 @Composable
-private fun AssistantScreen(modifier: Modifier = Modifier, draftCount: Int, onSaveDraft: (String) -> Unit) {
+private fun AssistantScreen(modifier: Modifier, draftCount: Int, onSaveDraft: (String) -> Unit) {
     var request by rememberSaveable { mutableStateOf("") }
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
@@ -160,7 +133,7 @@ private fun AssistantScreen(modifier: Modifier = Modifier, draftCount: Int, onSa
             SmallMetric("Control", "Assisted", Modifier.weight(1f))
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionEyebrow("PRODUCT PRINCIPLES")
+            Eyebrow("PRODUCT PRINCIPLES")
             Text("Local by default. Clear before action. You stay in charge.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
@@ -168,32 +141,28 @@ private fun AssistantScreen(modifier: Modifier = Modifier, draftCount: Int, onSa
 }
 
 @Composable
-private fun TasksScreen(modifier: Modifier = Modifier, drafts: List<TaskDraft>) {
+private fun TasksScreen(modifier: Modifier, drafts: List<TaskDraft>) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         PageHeading("WORKSPACE", "Your tasks", "Requests captured for later planning and review.")
-        if (drafts.isEmpty()) {
-            EmptyState("No drafts yet", "Tasks you save from Assistant will appear here.")
-        } else {
-            drafts.forEach { draft ->
-                Card(shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text("DRAFT", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text(formatTime(draft.createdAtMillis), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(draft.request, style = MaterialTheme.typography.bodyLarge)
-                        Text("Planning is unavailable until a local model is installed.",
-                            style = MaterialTheme.typography.bodySmall,
+        if (drafts.isEmpty()) EmptyState("No drafts yet", "Tasks you save from Assistant will appear here.")
+        else drafts.forEach { draft ->
+            Card(shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("DRAFT", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(formatTime(draft.createdAtMillis), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text(draft.request, style = MaterialTheme.typography.bodyLarge)
+                    Text("Planning is unavailable until a local model is installed.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -201,9 +170,9 @@ private fun TasksScreen(modifier: Modifier = Modifier, drafts: List<TaskDraft>) 
 }
 
 @Composable
-private fun ModelsScreen(modifier: Modifier = Modifier) {
+private fun ModelsScreen(modifier: Modifier) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -220,10 +189,10 @@ private fun ModelsScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ActivityScreen(
-    modifier: Modifier = Modifier, activity: List<String>, drafts: List<TaskDraft>, onClear: () -> Unit
+    modifier: Modifier, activity: List<String>, drafts: List<TaskDraft>, onClear: () -> Unit
 ) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -231,11 +200,8 @@ private fun ActivityScreen(
         StatusPanel("Session-only history",
             "This foundation build keeps drafts and activity in memory. Persistent encrypted history is not implemented yet.",
             "NOT PERSISTED")
-        if (activity.isEmpty() && drafts.isEmpty()) {
-            EmptyState("Nothing to show", "Your session activity will appear here as you use the app.")
-        } else {
-            activity.forEach { InfoRow(it, "Recorded locally for this app session.") }
-        }
+        if (activity.isEmpty() && drafts.isEmpty()) EmptyState("Nothing to show", "Your session activity will appear here as you use the app.")
+        else activity.forEach { InfoRow(it, "Recorded locally for this app session.") }
         if (activity.isNotEmpty() || drafts.isNotEmpty()) {
             OutlinedButton(onClick = onClear, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp)) { Text("Clear session history") }
@@ -244,9 +210,9 @@ private fun ActivityScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
+private fun SettingsScreen(modifier: Modifier) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -281,7 +247,7 @@ private fun BrandHeader() {
 @Composable
 private fun PageHeading(eyebrow: String, title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        SectionEyebrow(eyebrow)
+        Eyebrow(eyebrow)
         Text(title, style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
         Text(subtitle, style = MaterialTheme.typography.bodyLarge,
@@ -290,7 +256,7 @@ private fun PageHeading(eyebrow: String, title: String, subtitle: String) {
 }
 
 @Composable
-private fun SectionEyebrow(value: String) {
+private fun Eyebrow(value: String) {
     Text(value, style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
 }
@@ -311,8 +277,8 @@ private fun StatusPanel(title: String, body: String, tag: String) {
 }
 
 @Composable
-private fun SmallMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, shape = RoundedCornerShape(12.dp),
+private fun SmallMetric(label: String, value: String, modifier: Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium,

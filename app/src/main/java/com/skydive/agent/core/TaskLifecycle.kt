@@ -13,12 +13,13 @@ data class ManagedTask(
     val approvedRevision: Int? = null
 ) {
     init {
-        require(id.isNotBlank()) { "Task id must not be blank." }
-        require(request.isNotBlank()) { "Task request must not be blank." }
-        require(planRevision > 0) { "Plan revision must be positive." }
+        require(id.isNotBlank())
+        require(request.isNotBlank())
+        require(planRevision > 0)
     }
     val hasCurrentApproval: Boolean
-        get() = state == TaskState.APPROVED && approvedRevision == planRevision
+        get() = approvedRevision == planRevision &&
+            state in setOf(TaskState.APPROVED, TaskState.RUNNING, TaskState.PAUSED)
 }
 
 object TaskStateMachine {
@@ -33,8 +34,12 @@ object TaskStateMachine {
 
     fun transition(task: ManagedTask, destination: TaskState): ManagedTask? {
         if (destination !in allowedTransitions[task.state].orEmpty()) return null
-        if (destination == TaskState.RUNNING && task.state == TaskState.APPROVED && !task.hasCurrentApproval) return null
-        return task.copy(state = destination, approvedRevision = null)
+        if (destination == TaskState.RUNNING && !task.hasCurrentApproval) return null
+        val retainApproval = destination == TaskState.RUNNING || destination == TaskState.PAUSED
+        return task.copy(
+            state = destination,
+            approvedRevision = if (retainApproval) task.approvedRevision else null
+        )
     }
 
     fun approveReviewedPlan(task: ManagedTask): ManagedTask? {
