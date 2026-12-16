@@ -1,46 +1,47 @@
-# Roadmap
+# SpaceDrive roadmap
+
+A milestone is complete only when the implementation, tests and evidence exist.
 
 ## Milestone 0 — repository and build foundation
 - [x] Native Android project structure
-- [x] Compose assistant shell
-- [x] Proposal data model
-- [x] Basic unit test
+- [x] Compose app shell with Assistant, Tasks, Models, Activity and Settings destinations
+- [x] Graphite & Field light/dark theme
+- [x] Typed task lifecycle and approval-revision validation
+- [x] Replaceable local-model interface
 - [ ] Hosted debug APK build passes
 - [ ] Install and launch on the target Infinix Android 14 device
 
 ## Milestone 1 — device baseline
 - [ ] Capture exact chipset, RAM, free storage and Android build details
-- [ ] Benchmark startup, memory headroom, thermal behavior and battery impact
+- [ ] Benchmark startup, memory headroom, thermal behaviour and battery impact
 - [ ] Establish minimum supported device profile
 
 ## Milestone 2 — local inference
-- [ ] Compare commercially usable Android model runtimes
-- [ ] Select a small quantized model compatible with target hardware
-- [ ] Implement local model download, integrity check, loading and cancellation
-- [ ] Confirm airplane-mode inference works
+- [ ] Compare Android-compatible runtimes and commercially usable licences
+- [ ] Select a compact quantized model compatible with measured target hardware
+- [ ] Implement resumable model download, integrity verification, loading and cancellation
+- [ ] Confirm structured inference works in airplane mode
 
 ## Milestone 3 — safe perception
-- [ ] Review Android and Google Play policy for intended use
-- [ ] Implement user-consented, policy-compliant screen understanding
-- [ ] Add OCR/accessibility semantics where permitted
+- [ ] Review current Android and Google Play policy for each proposed API
+- [ ] Implement only user-consented, policy-compliant perception paths
+- [ ] Add permitted OCR or structured UI metadata where justified
 - [ ] Redact sensitive fields and exclude secure content
 
 ## Milestone 4 — assisted actions
-- [ ] Define narrow supported action capabilities
-- [ ] Implement explicit per-action approval and cancellation
-- [ ] Verify post-action state rather than assuming success
-- [ ] Add audit history and recovery
+- [ ] Define a narrow capability registry
+- [ ] Implement deterministic validation and explicit per-action approval
+- [ ] Add cancellation, bounded retries and post-action verification
+- [ ] Add durable audit history and recovery
 
 ## Milestone 5 — beta readiness
-- [ ] Functional, security, privacy and device-compatibility testing
-- [ ] Crash and performance testing
+- [ ] Functional, security, privacy and physical-device testing
+- [ ] Crash, battery, memory and thermal testing
 - [ ] Privacy policy, terms and support process
 - [ ] Distribution review for Play Store and direct APK
 
 ## Milestone 6 — commercial release
-- [ ] Optional account/licensing service
-- [ ] Payments and subscription lifecycle
-- [ ] Release signing and secure update process
-- [ ] Customer support and incident response
-
-A milestone is complete only when its tests and evidence are recorded.
+- [ ] Validate free and paid product tiers with users
+- [ ] Optional account/licensing service, separate from private task content
+- [ ] Billing, purchase restoration and entitlement lifecycle
+- [ ] Release signing, secure update process, support and incident response

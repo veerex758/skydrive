@@ -1,33 +1,35 @@
-# Skydive
+# SpaceDrive
 
-Skydive is an Android-first, local-first assistant designed around assisted control: it proposes a plan and waits for the user's approval before any supported action is attempted.
+SpaceDrive is an Android-first, local-first personal assistant built around assisted control. It is designed to interpret requests on-device, prepare a bounded plan and wait for the user's approval before any supported action is attempted.
 
-## Current status
+## Product direction
 
-This repository is the foundation of the Android application. The first milestone is a buildable native Android shell and a safe architecture. It is **not yet an operational phone-control agent**.
+- **Platform:** Native Android with Kotlin and Jetpack Compose.
+- **Intelligence:** Local on-device model runtime; no mandatory cloud inference.
+- **Control:** Assisted. The user reviews the exact operation before it can run.
+- **First device target:** Infinix X6525D, Android 14, reported 4 GB RAM.
+- **Design:** Graphite & Field — Warm Bone, Carbon Ink, Field Green and restrained Copper.
+- **Minimum Android version:** Android 8.0 (API 26).
+- **Build target:** Android 16 (API 36).
 
-- Native Android app: Kotlin + Jetpack Compose
-- Minimum Android version: Android 8.0 (API 26)
-- Initial validation target: Android 14 phone with 4 GB RAM
-- AI architecture: on-device inference
-- Control model: explicit user approval
-- Distribution targets: Google Play and direct APK, subject to platform and store policy compliance
+## Current implementation status
+
+This repository contains a branded Compose foundation, a five-destination app shell, a custom light/dark theme, a typed task lifecycle and a replaceable local-model interface.
+
+It is **not yet a finished computer-use agent**. The local model runtime is not connected, requests are currently saved as session-only drafts, and no phone actions or screen capture are enabled. The app must not imply that these features are operational until their implementation and tests exist.
 
 ## Build
 
-Open in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow to build a debug APK on a hosted runner. The Android CI workflow runs on pushes to `main`, pull requests, and manual dispatch.
+Use JDK 17, Android SDK Platform 36 and Gradle 8.11.1. GitHub Actions runs unit tests, assembles a debug APK and retains it as the SpaceDrive debug APK artifact.
 
-## Principles
+## Safety and privacy
 
-1. No cloud AI dependency for core inference.
-2. Model output never executes actions directly.
-3. Sensitive actions require specific confirmation.
-4. The user can stop an active task.
-5. Screen contents and credentials are not uploaded to a cloud AI service.
-6. Android platform restrictions and Google Play policies are requirements, not obstacles to bypass.
+1. Model output never executes actions directly.
+2. A deterministic capability policy validates every proposed operation.
+3. Approval applies only to the exact reviewed plan revision.
+4. High-impact actions require fresh confirmation; critical financial or credential steps remain with the user.
+5. The user can stop an active task.
+6. Screen content, passwords, PINs, OTPs and payment credentials are not sent to a cloud AI service.
+7. Android platform restrictions and Google Play policies are product requirements, not obstacles to bypass.
 
-See `docs/ARCHITECTURE.md`, `docs/SAFETY.md`, and `docs/ROADMAP.md`.
-
-## Current limitations
-
-The starter app demonstrates the proposal/approval interface only. It does not yet include a bundled model, screen capture, accessibility interaction, or task execution. These will be added after device benchmarking, safety design and Android policy review.
+See docs/ARCHITECTURE.md, docs/SAFETY.md and docs/ROADMAP.md.
