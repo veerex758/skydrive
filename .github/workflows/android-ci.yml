@@ -13,6 +13,12 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
+      SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
+      SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
+      SPACEDRIVE_KEY_PASSWORD: ${{ secrets.SPACEDRIVE_KEY_PASSWORD }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,9 +40,7 @@ jobs:
           gradle-version: "8.14.1"
 
       - name: Restore protected release upload key
-        if: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 != '' && secrets.SPACEDRIVE_KEYSTORE_PASSWORD != '' && secrets.SPACEDRIVE_KEY_ALIAS != '' && secrets.SPACEDRIVE_KEY_PASSWORD != '' }}
-        env:
-          SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
+        if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}
         run: |
           echo "$SPACEDRIVE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spacedrive-upload.jks"
           chmod 600 "$RUNNER_TEMP/spacedrive-upload.jks"
@@ -52,10 +56,6 @@ jobs:
         run: gradle --no-daemon assembleDebug
 
       - name: Assemble release APK and Play App Bundle
-        env:
-          SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
-          SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
-          SPACEDRIVE_KEY_PASSWORD: ${{ secrets.SPACEDRIVE_KEY_PASSWORD }}
         run: |
           gradle --no-daemon assembleRelease bundleRelease
           if [ -n "$SPACEDRIVE_KEYSTORE_FILE" ]; then
@@ -65,7 +65,7 @@ jobs:
           fi
 
       - name: Verify signed release artifacts
-        if: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 != '' && secrets.SPACEDRIVE_KEYSTORE_PASSWORD != '' && secrets.SPACEDRIVE_KEY_ALIAS != '' && secrets.SPACEDRIVE_KEY_PASSWORD != '' }}
+        if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           jarsigner -verify -verbose app/build/outputs/bundle/release/app-release.aab
