@@ -23,7 +23,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Cloud access tokens encrypted at rest with Android Keystore; provider API credentials are never packaged in the Android APK
 - Strict on-device PlanParser validation remains mandatory for both local and cloud model output
 - Per-step approval UI showing operation-specific details and plan revision hash binding
-- Supported Android handoffs: open Settings, dialer preparation, HTTPS links, allowlisted app launching, email drafts, calendar event drafts, Clock alarm drafts and Maps searches
+- Supported Android handoffs: open Settings, dialer preparation, HTTPS links, allowlisted app launching, email drafts, calendar event drafts, Clock alarm handoffs and Maps searches
 - Email, calendar, alarm and Maps operations open native apps for user review; SpaceDrive never sends an email, saves an event, confirms an alarm or places a call automatically
 - Private notes saved locally with Android Keystore encryption
 - Room task history and settings encrypted using Android Keystore AES-256-GCM
