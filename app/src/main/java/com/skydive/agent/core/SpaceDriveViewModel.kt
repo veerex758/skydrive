@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
@@ -59,6 +60,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     private var planningJob: Job? = null
     private var downloadMonitor: Job? = null
+    private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
 
     init {
         refreshDeviceProfile()
@@ -432,6 +434,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun approveAndExecute(taskId: String, stepId: String) {
+        // A rapid double-tap must not enqueue the same side effect twice.
+        val executionKey = "$taskId:$stepId"
+        if (!activeStepExecutions.add(executionKey)) return
+
         viewModelScope.launch {
             try {
                 val record = withContext(Dispatchers.IO) { repository.get(taskId) }
@@ -462,6 +468,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 }
             } catch (failure: Exception) {
                 _uiState.update { it.copy(planningError = failure.message ?: "Action was not completed.") }
+            } finally {
+                activeStepExecutions.remove(executionKey)
             }
         }
     }
