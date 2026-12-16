@@ -4,11 +4,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.security.MessageDigest
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 
 object PlanParser {
     private const val MAX_STEPS = 5
-    private const val MAX_TEXT = 4000
+    private const val MAX_TEXT = 4_000
+
+    private data class ValidatedOperation(
+        val target: String,
+        val value: String?,
+        val risk: RiskLevel
+    )
 
     fun parse(modelText: String): TaskPlan {
         val root = JSONObject(extractJson(modelText))
@@ -31,16 +39,15 @@ object PlanParser {
             }
             val rationale = raw.optString("rationale").trim().take(240)
             val value = raw.optString("value").takeIf { it.isNotBlank() && it != "null" }
-            val target = validateTarget(capability, value)
-            val risk = if (capability == CapabilityId.OPEN_DIALER) RiskLevel.MEDIUM else RiskLevel.LOW
+            val validated = validateOperation(capability, value)
 
             steps += PlanStep(
                 id = UUID.randomUUID().toString(),
                 capability = capability,
-                target = target,
-                value = validateValue(capability, value),
+                target = validated.target,
+                value = validated.value,
                 rationale = rationale.ifBlank { "Requested operation." },
-                risk = risk
+                risk = validated.risk
             )
         }
 
@@ -61,16 +68,21 @@ object PlanParser {
         return text.substring(start, end + 1)
     }
 
-    private fun validateTarget(capability: CapabilityId, value: String?): String =
+    private fun validateOperation(capability: CapabilityId, value: String?): ValidatedOperation =
         when (capability) {
-            CapabilityId.OPEN_SETTINGS -> "Android system settings"
+            CapabilityId.OPEN_SETTINGS -> {
+                require(value == null) { "Android Settings does not accept a model-supplied target." }
+                ValidatedOperation("Android system settings", null, RiskLevel.LOW)
+            }
+
             CapabilityId.OPEN_DIALER -> {
                 require(!value.isNullOrBlank() && value.length <= 30 &&
                     value.matches(Regex("^[+0-9() .-]{3,30}$"))) {
                     "The dialer target must be a valid phone number."
                 }
-                "Open the phone dialer"
+                ValidatedOperation("Open the phone dialer", value.trim(), RiskLevel.MEDIUM)
             }
+
             CapabilityId.OPEN_WEB_LINK -> {
                 val uri = try {
                     URI(value ?: "")
@@ -83,24 +95,201 @@ object PlanParser {
                     "Only HTTPS web links are supported."
                 }
                 require((value ?: "").length <= MAX_TEXT) { "The web link is too long." }
-                uri.toASCIIString()
+                ValidatedOperation("Open this HTTPS link", uri.toASCIIString(), RiskLevel.LOW)
             }
+
             CapabilityId.SAVE_LOCAL_NOTE -> {
                 require(!value.isNullOrBlank() && value.length <= MAX_TEXT) {
                     "A local note must contain between 1 and 4000 characters."
                 }
-                // The model must not be able to disguise the operation's actual destination.
-                "Save a private note"
+                // The model cannot disguise the actual local destination.
+                ValidatedOperation("Save a private note", value.trim(), RiskLevel.LOW)
+            }
+
+            CapabilityId.OPEN_SUPPORTED_APP -> {
+                val payload = parsePayload(value, "The supported app request is invalid.")
+                requireOnlyKeys(payload, setOf("package_name"))
+                val packageName = requiredString(payload, "package_name", 180)
+                val app = SupportedAppCatalog.find(packageName)
+                    ?: throw IllegalArgumentException("That app is not in SpaceDrive's supported app list.")
+                ValidatedOperation(
+                    "Open " + app.displayName,
+                    JSONObject().put("package_name", app.packageName).toString(),
+                    RiskLevel.LOW
+                )
+            }
+
+            CapabilityId.COMPOSE_EMAIL -> {
+                val payload = parsePayload(value, "The email draft request is invalid.")
+                requireOnlyKeys(payload, setOf("to", "subject", "body"))
+                val address = requiredString(payload, "to", 254)
+                require(EMAIL_PATTERN.matches(address)) { "Enter one valid email address for the draft." }
+                val subject = optionalString(payload, "subject", 160)
+                val body = optionalString(payload, "body", 3_000)
+                ValidatedOperation(
+                    "Prepare an email draft",
+                    JSONObject().put("to", address)
+                        .put("subject", subject)
+                        .put("body", body)
+                        .toString(),
+                    RiskLevel.MEDIUM
+                )
+            }
+
+            CapabilityId.CREATE_CALENDAR_EVENT -> {
+                val payload = parsePayload(value, "The calendar event request is invalid.")
+                requireOnlyKeys(payload, setOf("title", "start_at_ms", "end_at_ms", "location", "description"))
+                val title = requiredString(payload, "title", 120)
+                val startAt = requiredLong(payload, "start_at_ms")
+                val endAt = requiredLong(payload, "end_at_ms")
+                val now = System.currentTimeMillis()
+                require(startAt >= now - 60_000L) { "Calendar events must be in the future." }
+                require(endAt > startAt) { "The calendar event end must be after its start." }
+                require(endAt - startAt <= 24L * 60L * 60L * 1000L) {
+                    "Calendar event duration cannot exceed 24 hours."
+                }
+                val location = optionalString(payload, "location", 200)
+                val description = optionalString(payload, "description", 1_000)
+                ValidatedOperation(
+                    "Create a calendar event draft",
+                    JSONObject().put("title", title)
+                        .put("start_at_ms", startAt)
+                        .put("end_at_ms", endAt)
+                        .put("location", location)
+                        .put("description", description)
+                        .toString(),
+                    RiskLevel.MEDIUM
+                )
+            }
+
+            CapabilityId.SET_ALARM -> {
+                val payload = parsePayload(value, "The alarm request is invalid.")
+                requireOnlyKeys(payload, setOf("hour", "minute", "message"))
+                val hour = requiredInt(payload, "hour")
+                val minute = requiredInt(payload, "minute")
+                require(hour in 0..23) { "Alarm hour must be between 0 and 23." }
+                require(minute in 0..59) { "Alarm minute must be between 0 and 59." }
+                val message = optionalString(payload, "message", 80)
+                ValidatedOperation(
+                    "Prepare an alarm in the Clock app",
+                    JSONObject().put("hour", hour).put("minute", minute).put("message", message).toString(),
+                    RiskLevel.MEDIUM
+                )
+            }
+
+            CapabilityId.OPEN_MAPS_SEARCH -> {
+                val payload = parsePayload(value, "The map search request is invalid.")
+                requireOnlyKeys(payload, setOf("query"))
+                val query = requiredString(payload, "query", 160)
+                ValidatedOperation(
+                    "Search Maps for: " + query,
+                    JSONObject().put("query", query).toString(),
+                    RiskLevel.MEDIUM
+                )
             }
         }
 
-    private fun validateValue(capability: CapabilityId, value: String?): String? =
-        when (capability) {
-            CapabilityId.OPEN_SETTINGS -> null
-            CapabilityId.OPEN_DIALER,
-            CapabilityId.OPEN_WEB_LINK,
-            CapabilityId.SAVE_LOCAL_NOTE -> value?.trim()
+    private fun parsePayload(value: String?, message: String): JSONObject {
+        require(!value.isNullOrBlank() && value.length <= MAX_TEXT) { message }
+        return try {
+            JSONObject(value)
+        } catch (_: Exception) {
+            throw IllegalArgumentException(message)
         }
+    }
+
+    private fun requireOnlyKeys(payload: JSONObject, allowed: Set<String>) {
+        val keys = payload.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            require(key in allowed) { "Unexpected argument in supported action: " + key }
+        }
+    }
+
+    private fun requiredString(payload: JSONObject, key: String, maxLength: Int): String {
+        val value = payload.opt(key)
+        require(value is String && value.isNotBlank() && value.length <= maxLength) {
+            "The " + key + " value is invalid."
+        }
+        return value.trim()
+    }
+
+    private fun optionalString(payload: JSONObject, key: String, maxLength: Int): String {
+        if (!payload.has(key) || payload.isNull(key)) return ""
+        val value = payload.opt(key)
+        require(value is String && value.length <= maxLength) {
+            "The " + key + " value is invalid."
+        }
+        return value.trim()
+    }
+
+    private fun requiredLong(payload: JSONObject, key: String): Long {
+        val value = payload.opt(key)
+        require(value is Number) { "The " + key + " timestamp is invalid." }
+        return value.toLong()
+    }
+
+    private fun requiredInt(payload: JSONObject, key: String): Int {
+        val value = payload.opt(key)
+        require(value is Number) { "The " + key + " value is invalid." }
+        val number = value.toDouble()
+        require(number % 1.0 == 0.0) { "The " + key + " value must be a whole number." }
+        return number.toInt()
+    }
+
+    fun displayValue(step: PlanStep): String {
+        val value = step.value ?: return ""
+        return runCatching {
+            when (step.capability) {
+                CapabilityId.OPEN_SETTINGS -> "Open Android Settings"
+                CapabilityId.OPEN_DIALER,
+                CapabilityId.OPEN_WEB_LINK,
+                CapabilityId.SAVE_LOCAL_NOTE -> value
+
+                CapabilityId.OPEN_SUPPORTED_APP ->
+                    SupportedAppCatalog.find(JSONObject(value).getString("package_name"))?.displayName
+                        ?: "Open supported app"
+
+                CapabilityId.COMPOSE_EMAIL -> {
+                    val payload = JSONObject(value)
+                    buildString {
+                        append("To: ").append(payload.getString("to"))
+                        payload.optString("subject").takeIf { it.isNotBlank() }?.let {
+                            append("\nSubject: ").append(it)
+                        }
+                        payload.optString("body").takeIf { it.isNotBlank() }?.let {
+                            append("\n\n").append(it)
+                        }
+                    }
+                }
+
+                CapabilityId.CREATE_CALENDAR_EVENT -> {
+                    val payload = JSONObject(value)
+                    val dateFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    buildString {
+                        append(payload.getString("title"))
+                        append("\nStarts: ").append(dateFormat.format(Date(payload.getLong("start_at_ms"))))
+                        append("\nEnds: ").append(dateFormat.format(Date(payload.getLong("end_at_ms"))))
+                        payload.optString("location").takeIf { it.isNotBlank() }?.let {
+                            append("\nLocation: ").append(it)
+                        }
+                        payload.optString("description").takeIf { it.isNotBlank() }?.let {
+                            append("\n").append(it)
+                        }
+                    }
+                }
+
+                CapabilityId.SET_ALARM -> {
+                    val payload = JSONObject(value)
+                    val time = "%02d:%02d".format(payload.getInt("hour"), payload.getInt("minute"))
+                    val message = payload.optString("message")
+                    if (message.isBlank()) time else "$time · $message"
+                }
+
+                CapabilityId.OPEN_MAPS_SEARCH -> JSONObject(value).getString("query")
+            }
+        }.getOrDefault(value)
+    }
 
     fun encode(plan: TaskPlan): String {
         val root = JSONObject().put("summary", plan.summary)
@@ -168,4 +357,6 @@ object PlanParser {
             .digest(value.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9.!#\\$%&'*+/=?^`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 }
