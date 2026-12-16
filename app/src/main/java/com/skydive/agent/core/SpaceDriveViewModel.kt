@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 data class SpaceDriveUiState(
@@ -61,6 +63,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var planningJob: Job? = null
     private var downloadMonitor: Job? = null
     private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
+    private val stepExecutionMutex = Mutex()
 
     init {
         refreshDeviceProfile()
@@ -440,7 +443,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             try {
-                val record = withContext(Dispatchers.IO) { repository.get(taskId) }
+                stepExecutionMutex.withLock {
+                    val record = withContext(Dispatchers.IO) { repository.get(taskId) }
                     ?: error("Task no longer exists.")
                 val step = record.plan.steps.firstOrNull { it.id == stepId }
                     ?: error("Plan step no longer exists.")
@@ -463,8 +467,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     repository.setStepStatus(taskId, stepId, StepStatus.ATTEMPTED, "User approved this exact step.")
                 }
                 val outcome = executor.execute(approvedStep)
-                withContext(Dispatchers.IO) {
-                    repository.setStepStatus(taskId, stepId, outcome.status, outcome.message)
+                    withContext(Dispatchers.IO) {
+                        repository.setStepStatus(taskId, stepId, outcome.status, outcome.message)
+                    }
                 }
             } catch (failure: Exception) {
                 _uiState.update { it.copy(planningError = failure.message ?: "Action was not completed.") }
@@ -476,13 +481,17 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun rejectStep(taskId: String, stepId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.setStepStatus(taskId, stepId, StepStatus.REJECTED, "Rejected by the user.")
+            stepExecutionMutex.withLock {
+                repository.setStepStatus(taskId, stepId, StepStatus.REJECTED, "Rejected by the user.")
+            }
         }
     }
 
     fun removeStep(taskId: String, stepId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { repository.removeStep(taskId, stepId) }
+            stepExecutionMutex.withLock {
+                runCatching { repository.removeStep(taskId, stepId) }
+            }
         }
     }
 
@@ -495,8 +504,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearHistory() {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.clearHistory()
-            _uiState.update { it.copy(latestTaskId = null, planningError = null) }
+            stepExecutionMutex.withLock {
+                repository.clearHistory()
+                _uiState.update { it.copy(latestTaskId = null, planningError = null) }
+            }
         }
     }
 
