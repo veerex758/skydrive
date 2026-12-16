@@ -9,10 +9,13 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.Executors
@@ -100,11 +103,13 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
                 )
             )
             activeConversation = conversation
-            conversation.sendMessageAsync(prompt).collect { chunk ->
-                if (firstChunk == null) {
-                    firstChunk = SystemClock.elapsedRealtime() - started
+            withTimeout(GENERATION_TIMEOUT_MS) {
+                conversation.sendMessageAsync(prompt).collect { chunk ->
+                    if (firstChunk == null) {
+                        firstChunk = SystemClock.elapsedRealtime() - started
+                    }
+                    output.append(chunk.toString())
                 }
-                output.append(chunk.toString())
             }
             completed = true
             val elapsed = SystemClock.elapsedRealtime() - started
@@ -116,21 +121,28 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
                     outputCharacters = output.length
                 )
             )
+        } catch (timeout: TimeoutCancellationException) {
+            Result.failure(
+                IllegalStateException("Local model generation timed out after 120 seconds.", timeout)
+            )
+        } catch (cancelled: CancellationException) {
+            // Preserve structured cancellation so a user pressing Stop cancels the task.
+            throw cancelled
         } catch (exception: Exception) {
             Result.failure(exception)
         } finally {
-            activeConversation = null
-            // Cancellation must stop the native generation before Conversation.close().
-            if (!completed) runCatching { conversation?.cancelProcess() }
-            runCatching { conversation?.close() }
+            val finishedConversation = conversation
+            if (activeConversation === finishedConversation) activeConversation = null
+            // A cancelled or timed-out conversation is closed and never reused.
+            if (!completed) runCatching { finishedConversation?.cancelProcess() }
+            runCatching { finishedConversation?.close() }
         }
     }
 
     override fun cancelCurrentGeneration() {
-        // All native API operations remain serialized on the runtime's single executor.
-        runCatching {
-            executor.execute { runCatching { activeConversation?.cancelProcess() } }
-        }
+        // Do not enqueue this on the inference executor: that thread is occupied while
+        // collecting the model stream. LiteRT-LM exposes cancellation on the conversation.
+        runCatching { activeConversation?.cancelProcess() }
     }
 
     override suspend fun unload(): Result<Unit> = withContext(dispatcher) {
@@ -161,5 +173,9 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
                 executor.shutdown()
             }
         }
+    }
+
+    private companion object {
+        const val GENERATION_TIMEOUT_MS = 120_000L
     }
 }
