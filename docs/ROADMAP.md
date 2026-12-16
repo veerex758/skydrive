@@ -9,6 +9,11 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] User-triggered model download with progress, cancel, SHA-256 verification and private storage
 - [x] Model remove/unload lifecycle and memory/storage guards
 - [x] Actual device diagnostics and in-app benchmark routine
+- [x] Local-first routing policy: Automatic, Local only and Cloud only
+- [x] Cloud opt-in setting and encrypted access-token storage
+- [x] Optional HTTPS cloud gateway with server-side provider key and signed beta token validation
+- [ ] Configure and deploy the SpaceDrive Vercel gateway
+- [ ] Add durable account-based rate limits, usage metering, token refresh and subscription checks before public access
 - [ ] Run model download, load and benchmark on Infinix X6525D
 
 ## Planner and control
@@ -21,14 +26,16 @@ A task is complete only when code, tests and appropriate evidence exist.
 
 ## Privacy and persistence
 - [x] Room task and note history
-- [x] Android Keystore AES-GCM encryption for task content, plans, notes and settings
+- [x] Android Keystore AES-GCM encryption for task content, plans, notes, settings and cloud access tokens
 - [x] Clear local history control
-- [x] Internet permission only for model download; no accessibility or screen capture
+- [x] Explicit cloud permission; gateway sends only current task request text
+- [x] No accessibility or screen capture permission
 - [ ] Room migration tests and physical-device encryption/reinstall tests
 - [ ] Full privacy policy, support contact and Play Data safety review
 
 ## Verification and performance
 - [x] Unit tests for allowlist, malformed/unsafe plan rejection and approval hash invariance
+- [x] Unit tests for local-first routing and explicit cloud-consent behavior
 - [ ] CI test/lint/debug/release compile passes for this branch
 - [ ] Infinix cold launch, model load, latency, app PSS, available RAM, thermal and battery measurements
 - [ ] Airplane-mode inference after the model is installed
