@@ -1,0 +1,14 @@
+# Android / Gradle build outputs
+.gradle/
+**/build/
+local.properties
+
+# Signing material and private credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*

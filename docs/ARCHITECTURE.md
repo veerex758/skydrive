@@ -1,30 +1,33 @@
-# Skydive architecture
+# SpaceDrive architecture
 
 ## Product boundary
 
-Skydive is an Android-first assistant with on-device inference and assisted control. A model may interpret and propose. A separate deterministic policy layer must validate every proposed capability. The user approves the exact action before it can execute.
+SpaceDrive is an Android-first assistant with on-device inference and assisted control. The model proposes a plan; deterministic code validates every capability and argument; the user approves the exact operation before the app makes a supported handoff.
 
-## Planned layers
+## Implemented architecture
 
-1. **Presentation** — Compose assistant, proposal, approval, stop and history UI.
-2. **Task orchestration** — finite-state task lifecycle, cancellation, timeouts and bounded retries.
-3. **Model interface** — local model adapter; no remote inference endpoint.
-4. **Perception** — Android accessibility semantics and user-consented screen capture/OCR where permitted.
-5. **Policy** — capability allowlist, risk classification, confirmation rules and audit events.
-6. **Platform adapters** — only Android APIs and interaction methods permitted for the use case and distribution channel.
-7. **Storage** — local preferences, task metadata and minimal audit history.
+1. Presentation: Jetpack Compose Assistant, Tasks, Models, Activity and Settings destinations.
+2. Model runtime: LiteRT-LM Engine on a dedicated single-thread executor; request-scoped Conversations; CPU backend for the first Infinix profile.
+3. Model assets: user-triggered Android DownloadManager flow, app-specific download staging, exact size and SHA-256 checks, private app storage and removable model file.
+4. Device profile: Android build, ABI, total/available RAM, app heap class, app PSS and free app storage.
+5. Task planner: strict JSON parser, maximum five steps, four-capability allowlist, fixed risk assignment and HTTPS/phone-number validation.
+6. Approval: each step is explicitly approved; approval is associated with the plan revision and a hash of operation content.
+7. Platform adapters: Android intents for Settings, HTTPS browser handoff and dialer handoff; direct encrypted Room insert for private notes.
+8. Storage: Room task and notes database; AES-256-GCM encryption with an Android Keystore-backed key; preferences encrypted the same way.
 
-## Low-memory target
+## Low-memory profile
 
-The first test target has 4 GB RAM. Benchmark the real handset before selecting model formats or sizes. Initial evaluation targets:
-- Small quantized language model, provisionally in the sub-2B parameter class.
-- No always-on vision model.
-- OCR and accessibility semantics before visual-model inference.
-- Load models on demand and release them when idle.
-- Explicit model download and storage management.
+The first target is the Infinix X6525D, Android 14, with 4 GB RAM reported by the user. The app measures actual memory on-device before model loading. The current guard requires at least 2,200 MB available RAM; model loading can still fail on real hardware and must be benchmarked. Model files are not bundled in the APK.
 
-These are evaluation targets, not performance guarantees.
+## Recovery and trust
 
-## Platform constraint
+- Approval is tied to the exact reviewed operation and plan revision.
+- Plan edits invalidate prior approval.
+- Approved/running tasks become UNCERTAIN after process restart and are not replayed automatically.
+- Saving a private note can be confirmed by the Room write.
+- External app intents produce HANDOFF_OPENED, not a false claim that the action inside another app succeeded.
+- Critical financial, credential and security actions are not exposed as capabilities.
 
-General-purpose autonomous computer-use agents using AccessibilityService may not qualify for Google Play distribution. Do not bypass Android restrictions. Complete Android API and store-policy review before enabling broad control. Play Store and direct APK builds may have different capability sets.
+## Android policy constraint
+
+No general-purpose AccessibilityService or silent screen capture is enabled. SpaceDrive does not claim to be an accessibility tool. Direct APK distribution is not a way to bypass Android or app-store restrictions. Review current Android and Play policy before extending capability scope.
