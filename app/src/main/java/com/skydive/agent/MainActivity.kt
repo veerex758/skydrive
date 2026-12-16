@@ -31,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -55,8 +56,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
 import com.skydive.agent.core.PlanStep
 import com.skydive.agent.core.PrivateNote
@@ -149,6 +152,10 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 Modifier.padding(padding),
                 state,
                 onThemeChange = viewModel::setDarkTheme,
+                onAiRoutingModeChange = viewModel::setAiRoutingMode,
+                onCloudAiEnabledChange = viewModel::setCloudAiEnabled,
+                onSaveCloudToken = viewModel::saveCloudAccessToken,
+                onRemoveCloudToken = viewModel::removeCloudAccessToken,
                 onClearHistory = viewModel::clearHistory
             )
         }
@@ -179,7 +186,7 @@ private fun AssistantScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                "Describe a task. Skydive prepares a plan locally and waits for your approval.",
+                "Describe a task. SpaceDrive prefers on-device AI and uses cloud AI only when you enable it.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -206,12 +213,17 @@ private fun AssistantScreen(
                     shape = RoundedCornerShape(10.dp),
                     placeholder = { Text("Try: Open Android settings…") }
                 )
+                val canPlan = when (state.aiRoutingMode) {
+                    AiRoutingMode.LOCAL_ONLY -> state.modelLoaded
+                    AiRoutingMode.CLOUD_ONLY -> state.cloudConfigured && state.cloudAiEnabled
+                    AiRoutingMode.AUTOMATIC -> state.modelLoaded || (state.cloudConfigured && state.cloudAiEnabled)
+                }
                 Button(
                     onClick = { onPlan(request); request = "" },
-                    enabled = request.isNotBlank() && !state.planning && state.modelLoaded,
+                    enabled = request.isNotBlank() && !state.planning && canPlan,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
-                ) { Text(if (state.planning) "Preparing a local plan…" else "Prepare task plan") }
+                ) { Text(if (state.planning) "Preparing an AI plan…" else "Prepare task plan") }
 
                 if (state.planning) {
                     OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
@@ -353,7 +365,7 @@ private fun TaskCard(
                         }
                     } else if (step.status == StepStatus.APPROVED || step.status == StepStatus.ATTEMPTED) {
                         Text(
-                            "Approved or attempted. Skydive will not repeat this step automatically after an interruption.",
+                            "Approved or attempted. SpaceDrive will not repeat this step automatically after an interruption.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -635,10 +647,15 @@ private fun SettingsScreen(
     modifier: Modifier,
     state: SpaceDriveUiState,
     onThemeChange: (Boolean) -> Unit,
+    onAiRoutingModeChange: (AiRoutingMode) -> Unit,
+    onCloudAiEnabledChange: (Boolean) -> Unit,
+    onSaveCloudToken: (String) -> Unit,
+    onRemoveCloudToken: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
+    var cloudToken by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -648,8 +665,9 @@ private fun SettingsScreen(
         PageHeading(
             "PREFERENCES",
             "Settings and privacy",
-            "Local task content and preference values are encrypted with an Android Keystore key."
+            "Choose where AI processing happens. Local processing stays on this phone."
         )
+
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -662,9 +680,99 @@ private fun SettingsScreen(
             }
             Switch(checked = state.darkTheme, onCheckedChange = onThemeChange)
         }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Eyebrow("AI ROUTING")
+            Text("Choose how SpaceDrive selects its AI engine.", style = MaterialTheme.typography.bodyMedium)
+            FilterChip(
+                selected = state.aiRoutingMode == AiRoutingMode.AUTOMATIC,
+                onClick = { onAiRoutingModeChange(AiRoutingMode.AUTOMATIC) },
+                label = { Text("Automatic · local first") }
+            )
+            FilterChip(
+                selected = state.aiRoutingMode == AiRoutingMode.LOCAL_ONLY,
+                onClick = { onAiRoutingModeChange(AiRoutingMode.LOCAL_ONLY) },
+                label = { Text("Local only · offline capable") }
+            )
+            FilterChip(
+                selected = state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY,
+                onClick = { onAiRoutingModeChange(AiRoutingMode.CLOUD_ONLY) },
+                label = { Text("Cloud only · internet required") }
+            )
+            Text(
+                when (state.aiRoutingMode) {
+                    AiRoutingMode.AUTOMATIC -> "Automatic tries the on-device model first. Cloud fallback is used only when you enable it below."
+                    AiRoutingMode.LOCAL_ONLY -> "Only the model installed on this phone is used. No task request is sent to cloud AI."
+                    AiRoutingMode.CLOUD_ONLY -> "Task requests are sent to SpaceDrive's secure cloud gateway. Cloud permission must be enabled."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Allow cloud AI automatically", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.cloudAiEnabled,
+                        onCheckedChange = onCloudAiEnabledChange,
+                        enabled = state.cloudConfigured
+                    )
+                }
+                Text(
+                    state.cloudStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.cloudConfigured) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = cloudToken,
+                    onValueChange = { cloudToken = it.take(4096) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("SpaceDrive cloud access token") },
+                    placeholder = { Text("Paste your issued access token") },
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Button(
+                    onClick = {
+                        onSaveCloudToken(cloudToken)
+                        cloudToken = ""
+                    },
+                    enabled = cloudToken.trim().length in 20..4096,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Save token securely") }
+                if (state.cloudTokenSaved) {
+                    TextButton(onClick = onRemoveCloudToken, modifier = Modifier.fillMaxWidth()) {
+                        Text("Remove saved cloud token")
+                    }
+                }
+                Text(
+                    "Tokens are encrypted with Android Keystore. SpaceDrive does not send private notes, saved task history, screen contents or credentials to this endpoint.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         InfoRow(
             "Network",
-            "Internet access is used to download the explicitly selected local model. Inference runs on the device."
+            "Internet is used for model downloads and, only when enabled, cloud AI task planning. Local inference works without a connection."
         )
         InfoRow(
             "Permissions",
@@ -676,7 +784,7 @@ private fun SettingsScreen(
         )
         InfoRow(
             "App data",
-            "Task requests, plans, notes and settings are encrypted with AES-GCM using Android Keystore."
+            "Task requests, plans, notes, settings and cloud access tokens are encrypted with AES-GCM using Android Keystore."
         )
         OutlinedButton(
             onClick = {
@@ -692,7 +800,7 @@ private fun SettingsScreen(
             Text("Clear task and note history")
         }
         Text(
-            "Version 0.3.0 · Skydive for Android",
+            "Version 0.3.0 · SpaceDrive for Android",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -730,7 +838,7 @@ private fun BrandHeader() {
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("SKYDIVE", style = MaterialTheme.typography.titleMedium,
+            Text("SPACEDRIVE", style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text("PERSONAL OPERATIONS", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
