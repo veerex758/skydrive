@@ -31,7 +31,7 @@ The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) 
 
 ## Build and verify
 
-Use JDK 17, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0.
+Use JDK 21, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0. LiteRT-LM publishes Java 21 class files, so the build must run on JDK 21; the app's own Java/Kotlin bytecode target remains JVM 17 for Android compatibility.
 
 GitHub Actions runs unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only.
 
