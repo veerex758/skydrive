@@ -10,6 +10,7 @@ import com.skydive.agent.model.DeviceProfile
 import com.skydive.agent.model.DeviceProfiler
 import com.skydive.agent.model.DownloadSnapshot
 import com.skydive.agent.model.ModelDownloadManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -445,32 +446,39 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 stepExecutionMutex.withLock {
                     val record = withContext(Dispatchers.IO) { repository.get(taskId) }
-                    ?: error("Task no longer exists.")
-                val step = record.plan.steps.firstOrNull { it.id == stepId }
-                    ?: error("Plan step no longer exists.")
-                if (step.status != StepStatus.AWAITING_APPROVAL) {
-                    error("This step is no longer awaiting approval.")
-                }
+                        ?: error("Task no longer exists.")
+                    val step = record.plan.steps.firstOrNull { it.id == stepId }
+                        ?: error("Plan step no longer exists.")
+                    if (step.status != StepStatus.AWAITING_APPROVAL) {
+                        error("This step is no longer awaiting approval.")
+                    }
 
-                val currentHash = PlanParser.approvalHash(record.plan)
-                if (record.approvedRevision == record.planRevision &&
-                    record.approvedPlanHash != null &&
-                    record.approvedPlanHash != currentHash
-                ) {
-                    error("The reviewed plan changed. Review it again before approving an action.")
-                }
+                    val currentHash = PlanParser.approvalHash(record.plan)
+                    if (record.approvedRevision == record.planRevision &&
+                        record.approvedPlanHash != null &&
+                        record.approvedPlanHash != currentHash
+                    ) {
+                        error("The reviewed plan changed. Review it again before approving an action.")
+                    }
 
-                val approved = withContext(Dispatchers.IO) { repository.approveStep(taskId, stepId) }
-                    ?: error("The step could not be approved.")
-                val approvedStep = approved.plan.steps.first { it.id == stepId }
-                withContext(Dispatchers.IO) {
-                    repository.setStepStatus(taskId, stepId, StepStatus.ATTEMPTED, "User approved this exact step.")
-                }
-                val outcome = executor.execute(approvedStep)
+                    val approved = withContext(Dispatchers.IO) { repository.approveStep(taskId, stepId) }
+                        ?: error("The step could not be approved.")
+                    val approvedStep = approved.plan.steps.first { it.id == stepId }
+                    withContext(Dispatchers.IO) {
+                        repository.setStepStatus(
+                            taskId,
+                            stepId,
+                            StepStatus.ATTEMPTED,
+                            "User approved this exact step."
+                        )
+                    }
+                    val outcome = executor.execute(approvedStep)
                     withContext(Dispatchers.IO) {
                         repository.setStepStatus(taskId, stepId, outcome.status, outcome.message)
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 _uiState.update { it.copy(planningError = failure.message ?: "Action was not completed.") }
             } finally {
