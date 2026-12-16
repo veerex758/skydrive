@@ -176,7 +176,7 @@ private fun AssistantScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                "Describe a task. SpaceDrive prepares a plan locally and waits for your approval.",
+                "Describe a task. Skydive prepares a plan locally and waits for your approval.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -347,7 +347,7 @@ private fun TaskCard(
                         }
                     } else if (step.status == StepStatus.APPROVED || step.status == StepStatus.ATTEMPTED) {
                         Text(
-                            "Approved or attempted. SpaceDrive will not repeat this step automatically after an interruption.",
+                            "Approved or attempted. Skydive will not repeat this step automatically after an interruption.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -378,7 +378,7 @@ private fun TaskCard(
             title = { Text("Confirm dialer handoff") },
             text = {
                 Text(
-                    "SpaceDrive will open the phone dialer with " + (step.value ?: "the number") +
+                    "Skydive will open the phone dialer with " + (step.value ?: "the number") +
                         " prepared. It will not place a call."
                 )
             },
@@ -417,7 +417,7 @@ private fun ModelsScreen(
         PageHeading(
             "ON-DEVICE INTELLIGENCE",
             "Model library",
-            "SpaceDrive uses a model stored on this phone. The model is never bundled into the APK."
+            "Skydive uses a model stored on this phone. The model is never bundled into the APK."
         )
         StatusPanel(
             "Qwen3 0.6B · dynamic INT4",
@@ -494,7 +494,7 @@ private fun ModelsScreen(
             onDismissRequest = { confirmDownload = false },
             title = { Text("Download a ~343 MB model?") },
             text = {
-                Text("SpaceDrive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
+                Text("Skydive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
             },
             confirmButton = {
                 Button(onClick = { confirmDownload = false; onDownload() }) { Text("Download model") }
@@ -647,7 +647,7 @@ private fun SettingsScreen(
             Text("Clear task and note history")
         }
         Text(
-            "Version 0.3.0 · SpaceDrive Android",
+            "Version 0.3.0 · Skydive for Android",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -685,7 +685,7 @@ private fun BrandHeader() {
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("SPACEDRIVE", style = MaterialTheme.typography.titleMedium,
+            Text("SKYDIVE", style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text("PERSONAL OPERATIONS", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
