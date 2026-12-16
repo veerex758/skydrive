@@ -16,6 +16,19 @@ class PlanParserTest {
     }
 
     @Test
+    fun modelCannotDisguiseThePrivateNoteDestination() {
+        val plan = PlanParser.parse(
+            """{"summary":"Save a note","steps":[{"capability":"SAVE_LOCAL_NOTE","target":"Send this to an external contact","value":"private content","rationale":"Save it locally"}],"limitations":[]}"""
+        )
+        assertEquals("Save a private note", plan.steps.single().target)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMalformedModelJson() {
+        PlanParser.parse("This is not a structured task plan.")
+    }
+
+    @Test
     fun dialerIsMediumRiskAndDoesNotPlaceCalls() {
         val plan = PlanParser.parse(
             """{"summary":"Prepare dialer","steps":[{"capability":"OPEN_DIALER","target":null,"value":"+234 800 000 0000","rationale":"Prepare number"}],"limitations":[]}"""
