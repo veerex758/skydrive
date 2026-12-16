@@ -65,6 +65,20 @@ class TaskRepository(
     ): TaskRecord? {
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val validTransition = when (status) {
+            StepStatus.APPROVED -> matchingStep.status == StepStatus.AWAITING_APPROVAL
+            StepStatus.ATTEMPTED -> matchingStep.status == StepStatus.APPROVED
+            StepStatus.VERIFIED,
+            StepStatus.HANDOFF_OPENED,
+            StepStatus.FAILED,
+            StepStatus.UNKNOWN -> matchingStep.status == StepStatus.ATTEMPTED
+            StepStatus.REJECTED -> matchingStep.status == StepStatus.AWAITING_APPROVAL
+            StepStatus.AWAITING_APPROVAL -> false
+        }
+        require(validTransition) {
+            "Invalid step status transition: " + matchingStep.status + " -> " + status
+        }
         val updatedPlan = current.plan.copy(
             steps = current.plan.steps.map { step ->
                 if (step.id == stepId) step.copy(status = status, resultMessage = message) else step
@@ -91,6 +105,10 @@ class TaskRepository(
     suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        require(matchingStep.status in setOf(StepStatus.AWAITING_APPROVAL, StepStatus.REJECTED)) {
+            "An attempted or completed step cannot be removed from task history."
+        }
         val revised = current.plan.copy(steps = current.plan.steps.filterNot { it.id == stepId })
         require(revised.steps.isNotEmpty()) { "A plan must keep at least one step." }
         val updated = entity.copy(
@@ -108,8 +126,8 @@ class TaskRepository(
     suspend fun approveStep(taskId: String, stepId: String): TaskRecord? {
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
-        require(current.state !in setOf(TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED, TaskState.UNCERTAIN)) {
-            "This task is no longer active."
+        require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
+            "This task is not awaiting an approved step."
         }
         require(current.plan.steps.any { it.id == stepId && it.status == StepStatus.AWAITING_APPROVAL }) {
             "This step is no longer awaiting approval."
