@@ -4,6 +4,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const MAX_REQUEST_CHARS = 4_000;
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_PLAN_CHARS = 32_000;
+const MAX_REQUESTS_PER_HOUR = 60;
+const RATE_LIMIT_WINDOW_SECONDS = 3_600;
 const ALLOWED_CAPABILITIES = new Set([
   "OPEN_SETTINGS",
   "OPEN_DIALER",
@@ -57,6 +59,38 @@ function verifyAccessToken(token: string, secret: string): AccessClaims | null {
   }
 }
 
+async function enforceHourlyRateLimit(
+  subject: string,
+  redisUrl: string,
+  redisToken: string
+): Promise<"allowed" | "limited"> {
+  const endpoint = new URL(redisUrl);
+  if (endpoint.protocol !== "https:") {
+    throw new Error("Rate-limit Redis endpoint must use HTTPS.");
+  }
+
+  const key = "spacedrive:plan:hour:" + encodeURIComponent(subject);
+  const sendCommand = async (command: string[]): Promise<unknown> => {
+    const response = await fetch(endpoint.toString(), {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + redisToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) throw new Error("Rate-limit storage request failed.");
+    const payload = await response.json() as { result?: unknown };
+    return payload.result;
+  };
+
+  const count = await sendCommand(["INCR", key]);
+  if (typeof count !== "number") throw new Error("Rate-limit storage returned an invalid counter.");
+  if (count === 1) await sendCommand(["EXPIRE", key, String(RATE_LIMIT_WINDOW_SECONDS)]);
+  return count > MAX_REQUESTS_PER_HOUR ? "limited" : "allowed";
+}
+
 function error(res: VercelResponse, status: number, code: string, message: string) {
   return res.status(status).setHeader("Cache-Control", "no-store").json({ error: { code, message } });
 }
@@ -93,8 +127,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const providerKey = process.env.SPACEDRIVE_AI_API_KEY;
   const providerUrl = process.env.SPACEDRIVE_AI_COMPLETIONS_URL;
   const providerModel = process.env.SPACEDRIVE_AI_MODEL;
+  const redisUrl = process.env.SPACEDRIVE_RATE_LIMIT_REDIS_URL;
+  const redisToken = process.env.SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN;
 
-  if (!tokenSecret || tokenSecret.length < 32 || !providerKey || !providerUrl || !providerModel) {
+  if (!tokenSecret || tokenSecret.length < 32 || !providerKey || !providerUrl || !providerModel || !redisUrl || !redisToken) {
     return error(res, 503, "service_not_configured", "SpaceDrive cloud AI is not configured.");
   }
 
@@ -120,6 +156,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const taskRequest = (body as { request?: unknown } | null)?.request;
   if (typeof taskRequest !== "string" || !taskRequest.trim() || taskRequest.length > MAX_REQUEST_CHARS) {
     return error(res, 400, "invalid_request", "Provide a task request of up to 4,000 characters.");
+  }
+
+  try {
+    const limit = await enforceHourlyRateLimit(claims.sub as string, redisUrl, redisToken);
+    if (limit === "limited") {
+      res.setHeader("Retry-After", String(RATE_LIMIT_WINDOW_SECONDS));
+      return error(res, 429, "rate_limited", "This device has reached its hourly cloud AI request limit.");
+    }
+  } catch {
+    // Fail closed so a Redis outage cannot silently disable abuse protection.
+    return error(res, 503, "rate_limit_unavailable", "Cloud AI is temporarily unavailable. Please try again later.");
   }
 
   let upstreamUrl: URL;
