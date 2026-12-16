@@ -14,7 +14,7 @@ SpaceDrive is an Android-first assistant with local-first inference and optional
 6. Cloud planner: HTTPS-only Android client; task text only; server-side provider credentials; short-lived signed access tokens encrypted in Android Keystore on the device; Upstash Redis per-device hourly request limit that fails closed when unavailable.
 7. Task planner: strict JSON parser, maximum five steps, explicit capability allowlist, fixed risk assignment and argument validation.
 8. Approval: each step is explicitly approved; medium-risk drafts/handoffs receive a capability-specific confirmation; approval is associated with the plan revision and a hash of operation content.
-9. Platform adapters: Android intents for Settings, dialer, HTTPS browser, allowlisted supported apps, email drafts, calendar event drafts, Clock alarm drafts and Maps searches; direct encrypted Room insert for private notes.
+9. Platform adapters: Android intents for Settings, dialer, HTTPS browser, allowlisted supported apps, email drafts, calendar event drafts, Clock alarm intents and Maps searches; direct encrypted Room insert for private notes.
 10. Storage: Room task and notes database; AES-256-GCM encryption with an Android Keystore-backed key; preferences and cloud access tokens encrypted the same way.
 
 ## Hybrid AI routing
