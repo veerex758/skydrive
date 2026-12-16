@@ -27,16 +27,24 @@ class CloudTaskPlanner(
 
     suspend fun isConfigured(): Boolean {
         if (endpoint.isBlank()) return false
+        val parsed = Uri.parse(endpoint)
+        if (parsed.scheme != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
+            return false
+        }
         return !accessTokenProvider().isNullOrBlank()
     }
 
-    fun hasValidatedInternet(): Boolean = runCatching {
-        val manager = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+    fun hasValidatedInternet(): Boolean = try {
+        val manager = appContext.getSystemService(ConnectivityManager::class.java)
+        val network = manager?.activeNetwork
+        val capabilities = if (manager != null && network != null) {
+            manager.getNetworkCapabilities(network)
+        } else null
+        capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }.getOrDefault(false)
+    } catch (_: SecurityException) {
+        false
+    }
 
     suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
         var connection: HttpsURLConnection? = null
