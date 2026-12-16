@@ -1,5 +1,7 @@
 package com.skydive.agent
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -408,6 +410,7 @@ private fun ModelsScreen(
 ) {
     var confirmDownload by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -477,6 +480,18 @@ private fun ModelsScreen(
             Eyebrow("DEVICE PROFILE")
             Text(state.deviceReport, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(
+                onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(
+                        ClipData.newPlainText("Skydive device diagnostics", state.deviceReport)
+                    )
+                },
+                enabled = state.deviceReport.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Copy device diagnostics")
+            }
             OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
                 Text("Refresh device diagnostics")
             }
