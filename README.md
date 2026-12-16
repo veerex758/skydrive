@@ -1,6 +1,6 @@
-# Skydive
+# SpaceDrive
 
-Skydive is a native Android personal assistant built around local inference and deliberate user control. The app proposes a small, validated task plan and waits for approval on each concrete step.
+SpaceDrive is a native Android personal assistant with local-first AI and optional cloud planning. It prepares a small, validated task plan and waits for approval on each concrete step.
 
 ## Product
 
@@ -17,11 +17,16 @@ Skydive is a native Android personal assistant built around local inference and 
 - LiteRT-LM runtime owner with background initialization, generation cancellation and model release
 - Device RAM/storage profile, model download/progress/cancel, published SHA-256 verification and private model storage
 - Local prompt planner with a strict four-capability allowlist and bounded JSON plan parser
+- Automatic routing policy: local model first; cloud fallback only after explicit user opt-in and only when configured
+- Local only, Automatic and Cloud only routing preferences persisted in encrypted settings
+- Optional cloud planning gateway with short-lived signed access tokens and server-side provider credentials
+- Cloud access tokens encrypted at rest with Android Keystore; provider API credentials are never packaged in the Android APK
+- Strict on-device PlanParser validation remains mandatory for both local and cloud model output
 - Per-step approval UI showing the exact operation value; plan revision hash binding
 - Narrow Android handoffs: open Settings, open browser to HTTPS, open dialer with number prepared (no call), save encrypted private note
 - Room task history and settings encrypted using Android Keystore AES-256-GCM
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
-- Basic model benchmark screen measures this handset's first-chunk latency, aggregate output characters/sec and before/after app PSS
+- Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
 
 ## Important limitations
 
@@ -33,7 +38,13 @@ The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) 
 
 Use JDK 21, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0. LiteRT-LM publishes Java 21 class files, so the build must run on JDK 21; the app's own Java/Kotlin bytecode target remains JVM 17 for Android compatibility.
 
-GitHub Actions runs unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only.
+Set `SPACEDRIVE_CLOUD_AI_URL` in the Android build environment to the deployed HTTPS gateway endpoint. Leave it unset to build a local-only app. GitHub Actions runs unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only.
+
+## Cloud gateway
+
+The optional Vercel gateway lives in `cloud/`. Configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway accepts task text only; it does not accept files, screen captures, notifications, credentials, private notes or saved task history.
+
+Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. Before public release, durable rate limiting, usage metering, account-based token issuance/refresh and subscription entitlement checks must be implemented.
 
 ## Release signing
 
@@ -48,4 +59,4 @@ For GitHub Actions, store the keystore as SPACEDRIVE_KEYSTORE_BASE64 and the rem
 
 ## Safety and privacy
 
-Task text, plans, notes and saved preferences are encrypted at rest with Android Keystore. Model inference is local. Internet permission is used for user-initiated model download. No special phone-control permission is requested. All external handoffs remain visible and user-triggered.
+Task text, plans, notes, saved preferences and cloud access tokens are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the task text entered for planning may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. No special phone-control permission is requested. All external handoffs remain visible and user-triggered.
