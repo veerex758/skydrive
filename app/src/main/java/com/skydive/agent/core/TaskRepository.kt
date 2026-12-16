@@ -88,6 +88,7 @@ class TaskRepository(
             StepStatus.VERIFIED, StepStatus.HANDOFF_OPENED, StepStatus.REJECTED
         )
         val newState = when {
+            updatedPlan.steps.all { it.status == StepStatus.REJECTED } -> TaskState.REJECTED
             updatedPlan.steps.all { it.status in terminalStatuses } -> TaskState.COMPLETED
             status == StepStatus.FAILED -> TaskState.FAILED
             status == StepStatus.UNKNOWN -> TaskState.UNCERTAIN
@@ -105,9 +106,12 @@ class TaskRepository(
     suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
+        require(current.state == TaskState.NEEDS_REVIEW) {
+            "A plan can only be edited before any step has been approved."
+        }
         val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
-        require(matchingStep.status in setOf(StepStatus.AWAITING_APPROVAL, StepStatus.REJECTED)) {
-            "An attempted or completed step cannot be removed from task history."
+        require(matchingStep.status == StepStatus.AWAITING_APPROVAL) {
+            "Only an unapproved step can be removed. Rejected or attempted steps remain in task history."
         }
         val revised = current.plan.copy(steps = current.plan.steps.filterNot { it.id == stepId })
         require(revised.steps.isNotEmpty()) { "A plan must keep at least one step." }
