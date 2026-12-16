@@ -82,7 +82,7 @@ class CloudTaskPlanner(
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.use { input ->
-                val output = StringBuilder()
+                val output = ByteArrayOutputStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 var total = 0
                 while (true) {
@@ -90,9 +90,9 @@ class CloudTaskPlanner(
                     if (count < 0) break
                     total += count
                     require(total <= MAX_RESPONSE_BYTES) { "Cloud response exceeded the allowed size." }
-                    output.append(String(buffer, 0, count, Charsets.UTF_8))
+                    output.write(buffer, 0, count)
                 }
-                output.toString()
+                output.toByteArray().toString(Charsets.UTF_8)
             }.orEmpty()
 
             if (status !in 200..299) {
