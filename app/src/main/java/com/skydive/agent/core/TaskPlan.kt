@@ -4,7 +4,12 @@ enum class CapabilityId {
     OPEN_SETTINGS,
     OPEN_DIALER,
     OPEN_WEB_LINK,
-    SAVE_LOCAL_NOTE
+    SAVE_LOCAL_NOTE,
+    OPEN_SUPPORTED_APP,
+    COMPOSE_EMAIL,
+    CREATE_CALENDAR_EVENT,
+    SET_ALARM,
+    OPEN_MAPS_SEARCH
 }
 
 enum class RiskLevel { LOW, MEDIUM }

@@ -20,6 +20,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val cloudAiUrl = providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull.orEmpty()
+        val escapedCloudAiUrl = cloudAiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")
         applicationId = "com.skydive.agent"
         minSdk = 26
         targetSdk = 36
@@ -60,7 +63,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }

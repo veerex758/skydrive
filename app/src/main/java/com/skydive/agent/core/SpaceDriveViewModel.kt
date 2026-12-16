@@ -3,6 +3,7 @@ package com.skydive.agent.core
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.skydive.agent.BuildConfig
 import com.skydive.agent.actions.ApprovedActionExecutor
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.SpaceDriveDatabase
@@ -34,6 +35,12 @@ data class SpaceDriveUiState(
     val modelLoaded: Boolean = false,
     val modelBusy: Boolean = false,
     val modelStatus: String = "Local model not installed",
+    val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTOMATIC,
+    val cloudAiEnabled: Boolean = false,
+    val cloudEndpointConfigured: Boolean = false,
+    val cloudTokenSaved: Boolean = false,
+    val cloudConfigured: Boolean = false,
+    val cloudStatus: String = "Cloud AI is not configured in this build.",
     val downloadId: Long? = null,
     val downloadProgress: Int = 0,
     val planning: Boolean = false,
@@ -55,7 +62,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
-    private val planner = TaskPlanner(localModel)
+    private val cloudPlanner = CloudTaskPlanner(application, BuildConfig.SPACEDRIVE_CLOUD_AI_URL) {
+        repository.loadSetting("cloud_access_token")
+    }
+    private val planner = TaskPlanner(localModel, cloudPlanner)
     private val executor = ApprovedActionExecutor(application, database.noteDao(), vault)
 
     private val _uiState = MutableStateFlow(SpaceDriveUiState())
@@ -84,6 +94,33 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 repository.loadSetting("dark_theme") == "true"
             }
             _uiState.update { it.copy(darkTheme = dark) }
+        }
+        viewModelScope.launch {
+            val cloudSettings = withContext(Dispatchers.IO) {
+                val tokenSaved = !repository.loadSetting("cloud_access_token").isNullOrBlank()
+                val mode = runCatching {
+                    AiRoutingMode.valueOf(repository.loadSetting("ai_routing_mode") ?: AiRoutingMode.AUTOMATIC.name)
+                }.getOrDefault(AiRoutingMode.AUTOMATIC)
+                val enabled = repository.loadSetting("cloud_ai_enabled") == "true"
+                Triple(tokenSaved, mode, enabled)
+            }
+            val endpointConfigured = BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isNotBlank()
+            val connected = endpointConfigured && cloudSettings.first
+            val enabled = cloudSettings.third && connected
+            _uiState.update {
+                it.copy(
+                    aiRoutingMode = cloudSettings.second,
+                    cloudAiEnabled = enabled,
+                    cloudEndpointConfigured = endpointConfigured,
+                    cloudTokenSaved = cloudSettings.first,
+                    cloudConfigured = connected,
+                    cloudStatus = when {
+                        !endpointConfigured -> "Cloud endpoint is not configured in this build."
+                        !cloudSettings.first -> "Add a SpaceDrive cloud access token to connect."
+                        else -> "Cloud endpoint and access token are saved. The server validates the token on each request."
+                    }
+                )
+            }
         }
         viewModelScope.launch {
             val installed = withContext(Dispatchers.IO) {
@@ -408,13 +445,12 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         planningJob?.cancel()
         planningJob = viewModelScope.launch {
             _uiState.update { it.copy(planning = true, planningError = null) }
-            if (!localModel.isLoaded) {
-                _uiState.update {
-                    it.copy(planning = false, planningError = "Load the verified local model before creating a task plan.")
-                }
-                return@launch
-            }
-            val result = planner.createPlan(request)
+            val routingState = _uiState.value
+            val preferences = AiRoutingPreferences(
+                mode = routingState.aiRoutingMode,
+                allowCloudAi = routingState.cloudAiEnabled && routingState.cloudConfigured
+            )
+            val result = planner.createPlan(request, preferences)
             result.fold(
                 onSuccess = { plan ->
                     val saved = withContext(Dispatchers.IO) { repository.create(request.trim(), plan) }
@@ -499,6 +535,67 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.IO) {
             stepExecutionMutex.withLock {
                 runCatching { repository.removeStep(taskId, stepId) }
+            }
+        }
+    }
+
+    fun setAiRoutingMode(mode: AiRoutingMode) {
+        _uiState.update { it.copy(aiRoutingMode = mode) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveSetting("ai_routing_mode", mode.name)
+        }
+    }
+
+    fun setCloudAiEnabled(enabled: Boolean) {
+        val current = _uiState.value
+        if (enabled && !current.cloudConfigured) {
+            _uiState.update {
+                it.copy(cloudAiEnabled = false, cloudStatus = "Cloud AI needs a configured HTTPS endpoint and a saved access token.")
+            }
+            return
+        }
+        _uiState.update { it.copy(cloudAiEnabled = enabled) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveSetting("cloud_ai_enabled", enabled.toString())
+        }
+    }
+
+    fun saveCloudAccessToken(token: String) {
+        val clean = token.trim()
+        if (clean.length !in 20..4096) {
+            _uiState.update { it.copy(cloudStatus = "The cloud access token must be between 20 and 4,096 characters.") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveSetting("cloud_access_token", clean)
+            val endpointConfigured = BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isNotBlank()
+            _uiState.update {
+                it.copy(
+                    cloudEndpointConfigured = endpointConfigured,
+                    cloudTokenSaved = true,
+                    cloudConfigured = endpointConfigured,
+                    cloudAiEnabled = it.cloudAiEnabled && endpointConfigured,
+                    cloudStatus = if (endpointConfigured)
+                        "Cloud access token saved encrypted on this device. Enable cloud AI to use it."
+                    else "Token saved encrypted, but this app build has no cloud endpoint configured yet."
+                )
+            }
+        }
+    }
+
+    fun removeCloudAccessToken() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveSetting("cloud_access_token", "")
+            repository.saveSetting("cloud_ai_enabled", "false")
+            _uiState.update {
+                it.copy(
+                    cloudTokenSaved = false,
+                    cloudConfigured = false,
+                    cloudAiEnabled = false,
+                    cloudStatus = if (it.cloudEndpointConfigured)
+                        "Cloud access token removed from this device."
+                    else "Cloud endpoint is not configured in this build."
+                )
             }
         }
     }
