@@ -69,6 +69,15 @@ class TaskPlanner(
             OPEN_DIALER: open the phone dialer with a number prepared; value must be a phone number. This never places a call.
             OPEN_WEB_LINK: open an HTTPS link in the user's browser; value must be a complete https URL.
             SAVE_LOCAL_NOTE: save private text inside SpaceDrive; value must contain the note text.
+            OPEN_SUPPORTED_APP: open only one app from this exact package allowlist:
+            ${SupportedAppCatalog.promptDescription()}
+            value must be JSON {"package_name":"exact package from the list"}.
+            COMPOSE_EMAIL: open an email draft, never send it. value JSON: {"to":"one email address","subject":"optional subject","body":"optional body"}.
+            CREATE_CALENDAR_EVENT: open a calendar event draft for user review, never save it silently.
+            value JSON: {"title":"...","start_at_ms":epoch milliseconds,"end_at_ms":epoch milliseconds,"location":"optional","description":"optional"}.
+            SET_ALARM: open the Clock app with a proposed alarm, never confirm it silently.
+            value JSON: {"hour":0-23,"minute":0-59,"message":"optional label"}.
+            OPEN_MAPS_SEARCH: open a Maps search handoff. value JSON: {"query":"place or address"}.
             Do not propose sending messages, making calls, purchases, payments, changing account security,
             entering credentials, reading notifications, screen capture, arbitrary app taps, shell commands,
             accessibility automation, or any capability not listed above.
