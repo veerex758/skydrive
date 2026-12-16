@@ -9,6 +9,11 @@ const ALLOWED_CAPABILITIES = new Set([
   "OPEN_DIALER",
   "OPEN_WEB_LINK",
   "SAVE_LOCAL_NOTE",
+  "OPEN_SUPPORTED_APP",
+  "COMPOSE_EMAIL",
+  "CREATE_CALENDAR_EVENT",
+  "SET_ALARM",
+  "OPEN_MAPS_SEARCH",
 ]);
 
 type AccessClaims = {
@@ -64,6 +69,11 @@ OPEN_SETTINGS: open Android system Settings; target and value must be null.
 OPEN_DIALER: prepare a phone number in the dialer; this never places a call.
 OPEN_WEB_LINK: open an HTTPS URL in the user's browser.
 SAVE_LOCAL_NOTE: save text privately inside SpaceDrive on the device.
+OPEN_SUPPORTED_APP: open only an app in this exact allowlist: Google Maps com.google.android.apps.maps; Gmail com.google.android.gm; WhatsApp com.whatsapp; Telegram org.telegram.messenger; Chrome com.android.chrome; YouTube com.google.android.youtube; Google Calendar com.google.android.calendar. value JSON {"package_name":"exact allowlisted package"}.
+COMPOSE_EMAIL: open an email draft only; never send. value JSON {"to":"one email address","subject":"optional","body":"optional"}.
+CREATE_CALENDAR_EVENT: open a calendar draft for user review; never save it silently. value JSON {"title":"...","start_at_ms":epoch milliseconds,"end_at_ms":epoch milliseconds,"location":"optional","description":"optional"}.
+SET_ALARM: open a Clock alarm draft for user review; never confirm it silently. value JSON {"hour":0-23,"minute":0-59,"message":"optional"}.
+OPEN_MAPS_SEARCH: open a Maps search handoff. value JSON {"query":"place or address"}.
 Never propose sending messages, making calls, purchases, payments, credential entry, reading notifications,
 screen capture, arbitrary app taps, shell commands, accessibility automation, or any unlisted capability.
 Return between one and five steps. Each step requires capability, target, value, and rationale.
