@@ -1,6 +1,6 @@
-# SpaceDrive
+# Skydive
 
-SpaceDrive is a native Android personal assistant built around local inference and deliberate user control. The app proposes a small, validated task plan and waits for approval on each concrete step.
+Skydive is a native Android personal assistant built around local inference and deliberate user control. The app proposes a small, validated task plan and waits for approval on each concrete step.
 
 ## Product
 
