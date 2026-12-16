@@ -11,6 +11,7 @@ import com.skydive.agent.core.StepStatus
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.NoteDao
 import com.skydive.agent.data.NoteEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -70,6 +71,8 @@ class ApprovedActionExecutor(
                 openIntent(Intent(Intent.ACTION_VIEW, uri), "Browser handoff opened.")
             }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (exception: Exception) {
         ActionExecutionResult(StepStatus.FAILED, exception.message ?: "Action failed.")
     }
