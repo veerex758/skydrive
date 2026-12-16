@@ -70,24 +70,21 @@ async function enforceHourlyRateLimit(
   }
 
   const key = "spacedrive:plan:hour:" + encodeURIComponent(subject);
-  const sendCommand = async (command: string[]): Promise<unknown> => {
-    const response = await fetch(endpoint.toString(), {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + redisToken,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(command),
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!response.ok) throw new Error("Rate-limit storage request failed.");
-    const payload = await response.json() as { result?: unknown };
-    return payload.result;
-  };
-
-  const count = await sendCommand(["INCR", key]);
+  const lua = "local n = redis.call('INCR', KEYS[1]); " +
+    "if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n";
+  const response = await fetch(endpoint.toString(), {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + redisToken,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(["EVAL", lua, "1", key, String(RATE_LIMIT_WINDOW_SECONDS)]),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error("Rate-limit storage request failed.");
+  const payload = await response.json() as { result?: unknown };
+  const count = payload.result;
   if (typeof count !== "number") throw new Error("Rate-limit storage returned an invalid counter.");
-  if (count === 1) await sendCommand(["EXPIRE", key, String(RATE_LIMIT_WINDOW_SECONDS)]);
   return count > MAX_REQUESTS_PER_HOUR ? "limited" : "allowed";
 }
 
