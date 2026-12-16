@@ -1,5 +1,8 @@
 package com.skydive.agent.core
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,13 +19,24 @@ import javax.net.ssl.HttpsURLConnection
  * returned capability and argument on-device before the user can approve anything.
  */
 class CloudTaskPlanner(
+    context: Context,
     private val endpoint: String,
     private val accessTokenProvider: suspend () -> String?
 ) {
+    private val appContext = context.applicationContext
+
     suspend fun isConfigured(): Boolean {
         if (endpoint.isBlank()) return false
         return !accessTokenProvider().isNullOrBlank()
     }
+
+    fun hasValidatedInternet(): Boolean = runCatching {
+        val manager = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 
     suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
         var connection: HttpsURLConnection? = null
