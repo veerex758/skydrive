@@ -12,6 +12,9 @@ data class DeviceProfile(
     val manufacturer: String,
     val model: String,
     val hardware: String,
+    val socManufacturer: String,
+    val socModel: String,
+    val systemBuild: String,
     val androidVersion: String,
     val sdkInt: Int,
     val supportedAbis: List<String>,
@@ -21,12 +24,16 @@ data class DeviceProfile(
     val appPssMb: Int,
     val freeStorageMb: Long,
     val thermalStatus: String,
-    val batteryPercent: Int
+    val batteryPercent: Int,
+    val acceleratorStatus: String
 ) {
     fun asReport(): String = buildString {
         appendLine("SpaceDrive device profile")
         appendLine("Device: " + manufacturer + " " + model)
+        appendLine("SoC manufacturer: " + socManufacturer)
+        appendLine("SoC model: " + socModel)
         appendLine("Hardware: " + hardware)
+        appendLine("System build: " + systemBuild)
         appendLine("Android: " + androidVersion + " (API " + sdkInt + ")")
         appendLine("ABIs: " + supportedAbis.joinToString())
         appendLine("Total RAM: " + totalRamMb + " MB")
@@ -36,12 +43,14 @@ data class DeviceProfile(
         appendLine("Free app data storage: " + freeStorageMb + " MB")
         appendLine("Thermal status: " + thermalStatus)
         appendLine("Battery level: " + if (batteryPercent >= 0) "$batteryPercent%" else "unavailable")
+        appendLine("Accelerators: " + acceleratorStatus)
     }
 }
 
 object DeviceProfiler {
-    // Qwen3 0.6B INT4 published reference peak RSS is about 1.9–2.1 GB
-    // on other Android devices. This guard is intentionally conservative.
+    // The selected Qwen3 0.6B INT4 export has shown roughly 1.9–2.1 GiB
+    // peak RSS in published tests on other phones. This is a conservative
+    // preflight threshold, not proof that this device can run the model.
     const val MINIMUM_FREE_RAM_FOR_MODEL_MB = 2200L
     const val MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB = 800L
     const val MINIMUM_FREE_STORAGE_FOR_LOAD_MB = 200L
@@ -69,10 +78,24 @@ object DeviceProfiler {
             "unsupported by this Android version"
         }
 
+        val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MANUFACTURER.orEmpty().ifBlank { "Unavailable" }
+        } else {
+            "Unavailable (requires Android 12 or newer)"
+        }
+        val socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL.orEmpty().ifBlank { "Unavailable" }
+        } else {
+            "Unavailable (requires Android 12 or newer)"
+        }
+
         return DeviceProfile(
             manufacturer = Build.MANUFACTURER.orEmpty(),
             model = Build.MODEL.orEmpty(),
             hardware = Build.HARDWARE.orEmpty(),
+            socManufacturer = socManufacturer,
+            socModel = socModel,
+            systemBuild = Build.DISPLAY.orEmpty().ifBlank { "Unavailable" },
             androidVersion = Build.VERSION.RELEASE.orEmpty(),
             sdkInt = Build.VERSION.SDK_INT,
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
@@ -82,7 +105,10 @@ object DeviceProfiler {
             appPssMb = pss,
             freeStorageMb = storage / (1024 * 1024),
             thermalStatus = thermalStatus,
-            batteryPercent = batteryPercent
+            batteryPercent = batteryPercent,
+            // This app build explicitly selects LiteRT-LM's CPU backend.
+            // It does not query NPU/GPU driver or NNAPI device availability yet.
+            acceleratorStatus = "Not probed; LiteRT-LM is configured for CPU inference."
         )
     }
 
