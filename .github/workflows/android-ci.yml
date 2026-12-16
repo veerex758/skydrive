@@ -47,7 +47,7 @@ jobs:
           echo "SPACEDRIVE_KEYSTORE_FILE=$RUNNER_TEMP/spacedrive-upload.jks" >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+        run: gradle --no-daemon --stacktrace --info testDebugUnitTest
 
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
