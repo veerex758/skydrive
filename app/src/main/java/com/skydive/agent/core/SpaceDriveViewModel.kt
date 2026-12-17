@@ -137,7 +137,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val stopped = withContext(Dispatchers.IO) {
                     val encryptedLatch = repository.loadSetting("emergency_stop_active") == "true"
-                    val localLatch = application.getSharedPreferences(
+                    val localLatch = getApplication<Application>().getSharedPreferences(
                         "spacedrive_safety",
                         android.content.Context.MODE_PRIVATE
                     ).getBoolean("emergency_stop_active", false)
@@ -672,7 +672,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             activeModelOperation?.join()
             val persisted = withContext(Dispatchers.IO) {
                 val preferenceSaved = runCatching {
-                    application.getSharedPreferences(
+                    getApplication<Application>().getSharedPreferences(
                         "spacedrive_safety",
                         android.content.Context.MODE_PRIVATE
                     ).edit().putBoolean("emergency_stop_active", true).commit()
@@ -713,7 +713,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val cleared = withContext(Dispatchers.IO) {
                 val preferenceCleared = runCatching {
-                    application.getSharedPreferences(
+                    getApplication<Application>().getSharedPreferences(
                         "spacedrive_safety",
                         android.content.Context.MODE_PRIVATE
                     ).edit().putBoolean("emergency_stop_active", false).commit()
