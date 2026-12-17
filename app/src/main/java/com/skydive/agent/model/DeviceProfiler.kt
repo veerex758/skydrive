@@ -1,4 +1,4 @@
-package com.skydive.agent.model
+package com.spacedrive.agent.model
 
 import android.app.ActivityManager
 import android.content.Context
@@ -129,7 +129,7 @@ object DeviceProfiler {
                 MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB + " MB. SpaceDrive will use lightweight mode instead."
         }
         if (profile.availableRamMb < MINIMUM_FREE_RAM_FOR_MODEL_MB) {
-            return "Skydive measured " + profile.availableRamMb +
+            return "SpaceDrive measured " + profile.availableRamMb +
                 " MB available RAM. Model loading is blocked below " +
                 MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk."
         }
