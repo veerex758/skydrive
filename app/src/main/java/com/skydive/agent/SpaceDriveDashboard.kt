@@ -137,9 +137,9 @@ fun SpaceDriveDashboard(
                     color = SpaceMuted, style = MaterialTheme.typography.bodySmall
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PromptChip("Plan my day") { request = "Help me plan my day." }
-                    PromptChip("Find a file") { request = "Help me find a file on this device." }
-                    PromptChip("Write code") { request = "Help me create a coding task." }
+                    PromptChip("Plan my day", Modifier.weight(1f)) { request = "Help me plan my day." }
+                    PromptChip("Find a file", Modifier.weight(1f)) { request = "Help me find a file on this device." }
+                    PromptChip("Write code", Modifier.weight(1f)) { request = "Help me create a coding task." }
                 }
             }
         }
@@ -224,8 +224,8 @@ fun SpaceDriveDashboard(
 }
 
 @Composable
-private fun PromptChip(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.weightSafe()) {
+private fun PromptChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
@@ -251,4 +251,3 @@ private fun DashboardLink(title: String, subtitle: String, trailing: String, onC
     }
 }
 
-private fun Modifier.weightSafe(): Modifier = this.fillMaxWidth()
