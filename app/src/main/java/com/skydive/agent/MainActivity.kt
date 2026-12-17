@@ -1,4 +1,4 @@
-package com.skydive.agent
+package com.spacedrive.agent
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -59,17 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import com.skydive.agent.core.AiRoutingMode
-import com.skydive.agent.core.CapabilityId
-import com.skydive.agent.core.PlanParser
-import com.skydive.agent.core.PlanStep
-import com.skydive.agent.core.PrivateNote
-import com.skydive.agent.core.RiskLevel
-import com.skydive.agent.core.SpaceDriveUiState
-import com.skydive.agent.core.SpaceDriveViewModel
-import com.skydive.agent.core.StepStatus
-import com.skydive.agent.core.TaskRecord
-import com.skydive.agent.ui.theme.SpaceDriveTheme
+import com.spacedrive.agent.core.AiRoutingMode
+import com.spacedrive.agent.core.CapabilityId
+import com.spacedrive.agent.core.PlanParser
+import com.spacedrive.agent.core.PlanStep
+import com.spacedrive.agent.core.PrivateNote
+import com.spacedrive.agent.core.RiskLevel
+import com.spacedrive.agent.core.SpaceDriveUiState
+import com.spacedrive.agent.core.SpaceDriveViewModel
+import com.spacedrive.agent.core.StepStatus
+import com.spacedrive.agent.core.TaskRecord
+import com.spacedrive.agent.ui.theme.SpaceDriveTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -456,7 +456,7 @@ private fun ModelsScreen(
         PageHeading(
             "ON-DEVICE INTELLIGENCE",
             "Model library",
-            "Skydive uses a model stored on this phone. The model is never bundled into the APK."
+            "SpaceDrive uses a model stored on this phone. The model is never bundled into the APK."
         )
         StatusPanel(
             "Qwen3 0.6B · dynamic INT4",
@@ -491,7 +491,7 @@ private fun ModelsScreen(
         }
         if (state.modelInstalled && !state.modelLoaded) {
             Button(onClick = onLoad, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
-                Text("Verify and load model")
+                Text("Verify and load full model")
             }
         }
         if (state.modelLoaded) {
@@ -520,7 +520,7 @@ private fun ModelsScreen(
                 onClick = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(
-                        ClipData.newPlainText("Skydive device diagnostics", state.deviceReport)
+                        ClipData.newPlainText("SpaceDrive device diagnostics", state.deviceReport)
                     )
                 },
                 enabled = state.deviceReport.isNotBlank(),
@@ -533,8 +533,9 @@ private fun ModelsScreen(
             }
         }
         Text(
-            "The first model load is blocked unless the device reports at least 2,200 MB available RAM. " +
-                "The published reference memory figures are from other devices; your Infinix must be benchmarked separately.",
+            "The full Qwen3 model is loaded only when measured free RAM and Android app memory class meet its conservative compatibility profile. " +
+                "If this phone is below that profile, SpaceDrive switches to a lightweight rule-based assistant for simple supported tasks. " +
+                "It does not pretend that the lightweight fallback is a generative AI model.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -545,7 +546,7 @@ private fun ModelsScreen(
             onDismissRequest = { confirmDownload = false },
             title = { Text("Download a ~343 MB model?") },
             text = {
-                Text("Skydive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
+                Text("SpaceDrive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
             },
             confirmButton = {
                 Button(onClick = { confirmDownload = false; onDownload() }) { Text("Download model") }
