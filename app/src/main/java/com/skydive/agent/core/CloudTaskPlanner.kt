@@ -48,6 +48,67 @@ class CloudTaskPlanner(
         false
     }
 
+    /**
+     * No-cost diagnostic: checks the deployed gateway and its Redis connection.
+     * It does not enroll a device or send a prompt to the upstream AI provider.
+     */
+    suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
+        var connection: HttpsURLConnection? = null
+        try {
+            val healthEndpoint = CloudAuthEndpoints.healthForPlanEndpoint(endpoint)
+            connection = URL(healthEndpoint).openConnection() as? HttpsURLConnection
+                ?: error("The SpaceDrive cloud health endpoint does not support HTTPS.")
+            connection.instanceFollowRedirects = false
+            connection.requestMethod = "GET"
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = HEALTH_READ_TIMEOUT_MS
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-store")
+
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= HEALTH_RESPONSE_BYTES) {
+                        "The cloud health response exceeded the allowed size."
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().toString(Charsets.UTF_8)
+            }.orEmpty()
+
+            if (status !in 200..299) {
+                val message = runCatching {
+                    JSONObject(responseText).optJSONObject("error")?.optString("message")
+                }.getOrNull().orEmpty()
+                throw IllegalStateException(
+                    message.ifBlank { "SpaceDrive cloud health check failed (HTTP " + status + ")." }
+                )
+            }
+
+            val payload = JSONObject(responseText)
+            require(payload.optString("status") == "ready") {
+                "SpaceDrive cloud gateway did not report readiness."
+            }
+            Result.success(
+                "Connected. HTTPS gateway, server configuration and Redis health check passed. " +
+                    "No AI prompt was sent; provider generation was not tested."
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
         var connection: HttpsURLConnection? = null
         try {
