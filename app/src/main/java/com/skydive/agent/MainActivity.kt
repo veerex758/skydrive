@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import com.skydive.agent.core.AuditEvent
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
 import com.skydive.agent.core.PlanParser
