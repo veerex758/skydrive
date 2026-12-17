@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "contract:check": "node scripts/check-contracts.mjs"
+    "contract:check": "node scripts/check-contracts.mjs",
+    "db:migration:check": "node scripts/check-spacedrive-migration.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^22.10.0",
     "@vercel/node": "^5.3.0",
     "typescript": "^5.7.2",

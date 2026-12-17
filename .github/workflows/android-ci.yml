@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 45
     env:
       SPACEDRIVE_CLOUD_AI_URL: https://spacedrive-n8op5fxaq-victor-35bc.vercel.app/api/v1/plan
+      SPACEDRIVE_SUPABASE_URL: ${{ vars.SPACEDRIVE_SUPABASE_URL }}
+      SPACEDRIVE_SUPABASE_ANON_KEY: ${{ vars.SPACEDRIVE_SUPABASE_ANON_KEY }}
       SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
       SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
       SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
@@ -55,6 +57,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run typecheck
           npm run contract:check
+          npm run db:migration:check
 
       - name: Restore protected release upload key
         if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}

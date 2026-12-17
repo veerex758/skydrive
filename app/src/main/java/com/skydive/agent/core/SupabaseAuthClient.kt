@@ -1,0 +1,296 @@
+package com.skydive.agent.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import javax.net.ssl.HttpsURLConnection
+import java.security.MessageDigest
+import java.util.Base64
+
+data class SupabaseAccountSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val userId: String,
+    val email: String,
+    val expiresAtMs: Long
+)
+
+data class SupabaseAuthResult(
+    val session: SupabaseAccountSession?,
+    val confirmationRequired: Boolean
+)
+
+data class SupabaseDevice(
+    val id: String,
+    val displayName: String,
+    val platform: String,
+    val lastSeenAt: String?,
+    val revokedAt: String?,
+    val createdAt: String?
+)
+
+internal object SupabaseEndpointRules {
+    fun baseUrl(value: String): String {
+        val uri = runCatching { URI(value.trim()) }.getOrNull()
+        require(
+            uri != null &&
+                uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null &&
+                uri.rawQuery == null &&
+                uri.rawFragment == null &&
+                (uri.path.isNullOrEmpty() || uri.path == "/")
+        ) {
+            "SpaceDrive Supabase must use its HTTPS project URL without credentials, paths or query parameters."
+        }
+        return URI("https", null, uri.host, uri.port, "", null, null)
+            .toASCIIString()
+            .trimEnd('/')
+    }
+
+    fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    fun validatePublicAnonKey(value: String) {
+        require(value.isNotBlank()) { "The Supabase public anon/publishable key is missing." }
+        require(!value.startsWith("sb_secret_", ignoreCase = true)) {
+            "A Supabase secret key must never be embedded in the Android app."
+        }
+        val parts = value.split('.')
+        if (parts.size == 3) {
+            val payload = runCatching {
+                String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
+            }.getOrNull()
+            val role = payload?.let { runCatching { JSONObject(it).optString("role") }.getOrNull() }
+            require(role != "service_role") {
+                "A Supabase service-role key must never be embedded in the Android app."
+            }
+        }
+    }
+}
+
+/**
+ * Supabase Auth and per-user device registry client.
+ *
+ * The Supabase anon key is a public client key protected by RLS. A service-role
+ * key is never accepted or embedded in this Android application.
+ */
+class SupabaseAuthClient(
+    projectUrl: String,
+    private val anonKey: String
+) {
+    private val baseUrl = if (projectUrl.isBlank()) "" else SupabaseEndpointRules.baseUrl(projectUrl)
+
+    init {
+        if (anonKey.isNotBlank()) SupabaseEndpointRules.validatePublicAnonKey(anonKey)
+    }
+
+    val isConfigured: Boolean
+        get() = baseUrl.isNotBlank() && anonKey.isNotBlank()
+
+    suspend fun signUp(email: String, password: String): Result<SupabaseAuthResult> {
+        val valid = validateCredentials(email, password)
+        if (valid != null) return Result.failure(IllegalArgumentException(valid))
+        return request(
+            method = "POST",
+            path = "/auth/v1/signup",
+            body = JSONObject().put("email", email.trim()).put("password", password)
+        ).mapCatching { payload ->
+            val accessToken = payload.optString("access_token")
+            if (accessToken.isBlank()) {
+                SupabaseAuthResult(session = null, confirmationRequired = true)
+            } else {
+                SupabaseAuthResult(session = parseSession(payload), confirmationRequired = false)
+            }
+        }
+    }
+
+    suspend fun signIn(email: String, password: String): Result<SupabaseAccountSession> {
+        val valid = validateCredentials(email, password)
+        if (valid != null) return Result.failure(IllegalArgumentException(valid))
+        return request(
+            method = "POST",
+            path = "/auth/v1/token?grant_type=password",
+            body = JSONObject().put("email", email.trim()).put("password", password)
+        ).mapCatching { parseSession(it) }
+    }
+
+    suspend fun refresh(session: SupabaseAccountSession): Result<SupabaseAccountSession> {
+        if (session.refreshToken.isBlank()) {
+            return Result.failure(IllegalArgumentException("The saved account refresh token is missing."))
+        }
+        return request(
+            method = "POST",
+            path = "/auth/v1/token?grant_type=refresh_token",
+            body = JSONObject().put("refresh_token", session.refreshToken)
+        ).mapCatching { parseSession(it, session) }
+    }
+
+    suspend fun signOut(session: SupabaseAccountSession): Result<Unit> =
+        request(
+            method = "POST",
+            path = "/auth/v1/logout",
+            accessToken = session.accessToken
+        ).map { Unit }
+
+    suspend fun registerDevice(
+        session: SupabaseAccountSession,
+        deviceFingerprintHash: String,
+        displayName: String,
+        appVersion: String
+    ): Result<SupabaseDevice> {
+        if (!Regex("^[0-9a-f]{64}$").matches(deviceFingerprintHash)) {
+            return Result.failure(IllegalArgumentException("The device fingerprint is invalid."))
+        }
+        return request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_register_device",
+            body = JSONObject()
+                .put("p_device_fingerprint_hash", deviceFingerprintHash)
+                .put("p_display_name", displayName.take(80))
+                .put("p_app_version", appVersion.take(40)),
+            accessToken = session.accessToken
+        ).mapCatching { payload ->
+            parseDevice(payload)
+        }
+    }
+
+    suspend fun listDevices(session: SupabaseAccountSession): Result<List<SupabaseDevice>> =
+        request(
+            method = "GET",
+            path = "/rest/v1/spacedrive_devices?select=id,display_name,platform,last_seen_at,revoked_at,created_at" +
+                "&user_id=eq." + queryEncode(session.userId) + "&order=last_seen_at.desc",
+            accessToken = session.accessToken,
+            acceptArray = true
+        ).mapCatching { payload ->
+            val rows = payload.optJSONArray("items") ?: JSONArray()
+            (0 until rows.length()).map { parseDevice(rows.getJSONObject(it)) }
+        }
+
+    suspend fun revokeDevice(session: SupabaseAccountSession, deviceId: String): Result<Unit> =
+        request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_revoke_device",
+            body = JSONObject().put("p_device_id", deviceId),
+            accessToken = session.accessToken
+        ).map { Unit }
+
+    private fun parseSession(
+        payload: JSONObject,
+        previous: SupabaseAccountSession? = null
+    ): SupabaseAccountSession {
+        val user = payload.optJSONObject("user") ?: JSONObject()
+        val accessToken = payload.optString("access_token")
+        val refreshToken = payload.optString("refresh_token")
+        val userId = user.optString("id").ifBlank { previous?.userId.orEmpty() }
+        val email = user.optString("email").ifBlank { previous?.email.orEmpty() }
+        val expiresAtSeconds = payload.optLong("expires_at", 0L)
+        val expiresInSeconds = payload.optLong("expires_in", 3600L)
+        val expiresAtMs = if (expiresAtSeconds > 0L) {
+            expiresAtSeconds * 1000L
+        } else {
+            System.currentTimeMillis() + expiresInSeconds * 1000L
+        }
+        require(accessToken.length in 20..8192) { "Supabase returned an invalid access token." }
+        require(refreshToken.length in 20..8192) { "Supabase returned an invalid refresh token." }
+        require(userId.isNotBlank()) { "Supabase did not identify the signed-in account." }
+        require(expiresAtMs > System.currentTimeMillis()) { "Supabase returned an expired session." }
+        return SupabaseAccountSession(accessToken, refreshToken, userId, email, expiresAtMs)
+    }
+
+    private fun parseDevice(row: JSONObject) = SupabaseDevice(
+        id = row.getString("id"),
+        displayName = row.optString("display_name"),
+        platform = row.optString("platform", "android"),
+        lastSeenAt = row.optString("last_seen_at").takeIf { it.isNotBlank() && it != "null" },
+        revokedAt = row.optString("revoked_at").takeIf { it.isNotBlank() && it != "null" },
+        createdAt = row.optString("created_at").takeIf { it.isNotBlank() && it != "null" }
+    )
+
+    private fun validateCredentials(email: String, password: String): String? = when {
+        !isConfigured -> "SpaceDrive account services are not configured yet."
+        !email.trim().matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) ->
+            "Enter a valid email address."
+        password.length < 8 -> "Use a password with at least 8 characters."
+        password.length > 128 -> "The password is too long."
+        else -> null
+    }
+
+    private suspend fun request(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        accessToken: String? = null,
+        prefer: String? = null,
+        acceptArray: Boolean = false
+    ): Result<JSONObject> {
+        if (!isConfigured) {
+            return Result.failure(IllegalStateException("SpaceDrive account services are not configured yet."))
+        }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            var connection: HttpsURLConnection? = null
+            try {
+                require(path.startsWith("/") && !path.startsWith("//")) {
+                    "Invalid SpaceDrive account API route."
+                }
+                connection = URL(baseUrl + path).openConnection() as? HttpsURLConnection
+                    ?: throw IllegalStateException("SpaceDrive account services require HTTPS.")
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = method
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 15_000
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("apikey", anonKey)
+                connection.setRequestProperty("Cache-Control", "no-store")
+                if (accessToken != null) {
+                    connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                }
+                if (prefer != null) connection.setRequestProperty("Prefer", prefer)
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val error = runCatching { JSONObject(text) }.getOrNull()
+                    val message = error?.optString("msg")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: error?.optString("message")?.takeIf { it.isNotBlank() }
+                        ?: error?.optString("error_description")?.takeIf { it.isNotBlank() }
+                        ?: "SpaceDrive account request failed (HTTP $code)."
+                    throw IllegalStateException(message.take(240))
+                }
+                val result = JSONObject()
+                if (acceptArray && text.isNotBlank()) {
+                    result.put("items", JSONArray(text))
+                } else if (text.isNotBlank()) {
+                    val parsed = JSONObject(text)
+                    val keys = parsed.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        result.put(key, parsed.get(key))
+                    }
+                }
+                Result.success(result)
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun queryEncode(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
+}

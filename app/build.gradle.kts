@@ -40,6 +40,32 @@ android {
         }
         val escapedCloudAiUrl = cloudAiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")
+
+        val configuredSupabaseUrl = providers.gradleProperty("SPACEDRIVE_SUPABASE_URL").orNull
+            ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_URL").orNull.orEmpty()
+        val configuredSupabaseAnonKey = providers.gradleProperty("SPACEDRIVE_SUPABASE_ANON_KEY").orNull
+            ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_ANON_KEY").orNull.orEmpty()
+        require(configuredSupabaseUrl.isBlank() == configuredSupabaseAnonKey.isBlank()) {
+            "Configure both SPACEDRIVE_SUPABASE_URL and SPACEDRIVE_SUPABASE_ANON_KEY, or leave both empty."
+        }
+        if (configuredSupabaseUrl.isNotBlank()) {
+            val supabaseUri = runCatching { URI(configuredSupabaseUrl) }.getOrNull()
+            require(
+                supabaseUri != null &&
+                    supabaseUri.scheme.equals("https", ignoreCase = true) &&
+                    !supabaseUri.host.isNullOrBlank() &&
+                    supabaseUri.rawUserInfo == null &&
+                    supabaseUri.rawQuery == null &&
+                    supabaseUri.rawFragment == null &&
+                    (supabaseUri.path.isNullOrEmpty() || supabaseUri.path == "/")
+            ) {
+                "SPACEDRIVE_SUPABASE_URL must be an HTTPS Supabase project URL without credentials, paths, query parameters or fragments."
+            }
+        }
+        val escapedSupabaseUrl = configuredSupabaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escapedSupabaseAnonKey = configuredSupabaseAnonKey.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "SPACEDRIVE_SUPABASE_URL", "\"$escapedSupabaseUrl\"")
+        buildConfigField("String", "SPACEDRIVE_SUPABASE_ANON_KEY", "\"$escapedSupabaseAnonKey\"")
         applicationId = "com.skydive.agent"
         minSdk = 26
         targetSdk = 36

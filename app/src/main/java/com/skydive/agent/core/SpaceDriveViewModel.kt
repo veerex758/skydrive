@@ -43,6 +43,13 @@ data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
     val notes: List<PrivateNote> = emptyList(),
     val auditEvents: List<AuditEvent> = emptyList(),
+    val accountConfigured: Boolean = false,
+    val accountBusy: Boolean = false,
+    val accountEmail: String? = null,
+    val accountUserId: String? = null,
+    val accountDeviceId: String? = null,
+    val accountDevices: List<SupabaseDevice> = emptyList(),
+    val accountStatus: String = "SpaceDrive account services are not configured yet.",
     val modelInstalled: Boolean = false,
     val modelLoaded: Boolean = false,
     val modelBusy: Boolean = false,
@@ -81,6 +88,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
     private val cloudAuthClient = CloudAuthClient(BuildConfig.SPACEDRIVE_CLOUD_AI_URL)
+    private val supabaseAuthClient = SupabaseAuthClient(
+        BuildConfig.SPACEDRIVE_SUPABASE_URL,
+        BuildConfig.SPACEDRIVE_SUPABASE_ANON_KEY
+    )
     private val cloudPlanner = CloudTaskPlanner(
         application,
         BuildConfig.SPACEDRIVE_CLOUD_AI_URL,
@@ -118,6 +129,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             repository.observeAuditEvents().collect { events ->
                 _uiState.update { it.copy(auditEvents = events) }
             }
+        }
+        viewModelScope.launch {
+            restoreSupabaseAccountSession()
         }
         viewModelScope.launch {
             val dark = withContext(Dispatchers.IO) {
@@ -667,6 +681,288 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 runCatching { repository.removeStep(taskId, stepId) }
             }
         }
+    }
+
+    fun createSupabaseAccount(email: String, password: String) {
+        if (_uiState.value.accountBusy) return
+        if (!supabaseAuthClient.isConfigured) {
+            _uiState.update {
+                it.copy(accountStatus = "A dedicated SpaceDrive account project has not been configured yet.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Creating your SpaceDrive account…") }
+            supabaseAuthClient.signUp(email, password).fold(
+                onSuccess = { result ->
+                    val session = result.session
+                    if (result.confirmationRequired || session == null) {
+                        _uiState.update {
+                            it.copy(
+                                accountBusy = false,
+                                accountEmail = email.trim(),
+                                accountStatus = "Check your email to confirm the account, then sign in here."
+                            )
+                        }
+                    } else {
+                        activateSupabaseAccount(session)
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            accountStatus = failure.message ?: "SpaceDrive account creation failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun signInSupabaseAccount(email: String, password: String) {
+        if (_uiState.value.accountBusy) return
+        if (!supabaseAuthClient.isConfigured) {
+            _uiState.update {
+                it.copy(accountStatus = "A dedicated SpaceDrive account project has not been configured yet.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Signing in securely…") }
+            supabaseAuthClient.signIn(email, password).fold(
+                onSuccess = ::activateSupabaseAccount,
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            accountStatus = failure.message ?: "SpaceDrive sign-in failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private suspend fun activateSupabaseAccount(session: SupabaseAccountSession) {
+        val outcome = runCatching {
+            withContext(Dispatchers.IO) {
+                saveSupabaseAccountSession(session)
+                val device = registerCurrentSupabaseDevice(session)
+                val devices = supabaseAuthClient.listDevices(session).getOrThrow()
+                device to devices
+            }
+        }
+        outcome.fold(
+            onSuccess = { (device, devices) ->
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountEmail = session.email,
+                        accountUserId = session.userId,
+                        accountDeviceId = device.id,
+                        accountDevices = devices,
+                        accountStatus = "Signed in. This Android device is registered to your account."
+                    )
+                }
+            },
+            onFailure = { failure ->
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountEmail = session.email,
+                        accountUserId = session.userId,
+                        accountDeviceId = null,
+                        accountStatus = "Signed in, but device registration is incomplete: " +
+                            (failure.message ?: "unknown error")
+                    )
+                }
+            }
+        )
+    }
+
+    private suspend fun restoreSupabaseAccountSession() {
+        _uiState.update {
+            it.copy(
+                accountConfigured = supabaseAuthClient.isConfigured,
+                accountStatus = if (supabaseAuthClient.isConfigured) {
+                    "Create an account or sign in to register this device."
+                } else {
+                    "A dedicated SpaceDrive account project has not been configured yet."
+                }
+            )
+        }
+        if (!supabaseAuthClient.isConfigured) return
+
+        val saved = withContext(Dispatchers.IO) { loadSupabaseAccountSession() } ?: return
+        val session = if (saved.expiresAtMs <= System.currentTimeMillis() + 60_000L) {
+            supabaseAuthClient.refresh(saved).getOrNull()
+        } else {
+            saved
+        }
+        if (session == null) {
+            withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+            _uiState.update {
+                it.copy(
+                    accountStatus = "Your saved account session expired. Sign in again.",
+                    accountEmail = null,
+                    accountUserId = null,
+                    accountDeviceId = null,
+                    accountDevices = emptyList()
+                )
+            }
+            return
+        }
+        activateSupabaseAccount(session)
+    }
+
+    fun refreshSupabaseDevices() {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) {
+                _uiState.update { it.copy(accountStatus = "Sign in to manage connected devices.") }
+                return@launch
+            }
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Refreshing connected devices…") }
+            supabaseAuthClient.listDevices(session).fold(
+                onSuccess = { devices ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device list updated.")
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountStatus = failure.message ?: "Could not load devices.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun revokeSupabaseDevice(deviceId: String) {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) return@launch
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Revoking device access…") }
+            supabaseAuthClient.revokeDevice(session, deviceId).fold(
+                onSuccess = {
+                    if (deviceId == _uiState.value.accountDeviceId) {
+                        supabaseAuthClient.signOut(session)
+                        withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+                        _uiState.update {
+                            it.copy(
+                                accountBusy = false,
+                                accountEmail = null,
+                                accountUserId = null,
+                                accountDeviceId = null,
+                                accountDevices = emptyList(),
+                                accountStatus = "This device was revoked and signed out."
+                            )
+                        }
+                    } else {
+                        supabaseAuthClient.listDevices(session).fold(
+                            onSuccess = { devices ->
+                                _uiState.update {
+                                    it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device access revoked.")
+                                }
+                            },
+                            onFailure = {
+                                _uiState.update {
+                                    it.copy(accountBusy = false, accountStatus = "Device was revoked; refresh the list to confirm.")
+                                }
+                            }
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountStatus = failure.message ?: "Device revocation failed.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun signOutSupabaseAccount() {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) return@launch
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Revoking this device and signing out…") }
+            val deviceId = _uiState.value.accountDeviceId
+            val revokeResult = deviceId?.let { supabaseAuthClient.revokeDevice(session, it) }
+            val signOutResult = supabaseAuthClient.signOut(session)
+            withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+            val warning = when {
+                revokeResult?.isFailure == true -> " The server could not confirm device revocation."
+                signOutResult.isFailure -> " The server could not confirm sign-out; the local session was cleared."
+                else -> ""
+            }
+            _uiState.update {
+                it.copy(
+                    accountBusy = false,
+                    accountEmail = null,
+                    accountUserId = null,
+                    accountDeviceId = null,
+                    accountDevices = emptyList(),
+                    accountStatus = "Signed out locally.$warning"
+                )
+            }
+        }
+    }
+
+    private suspend fun registerCurrentSupabaseDevice(
+        session: SupabaseAccountSession
+    ): SupabaseDevice {
+        val localDeviceId = repository.loadSetting("spacedrive_device_identity_v1")
+            ?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
+            ?: UUID.randomUUID().toString().also {
+                repository.saveSetting("spacedrive_device_identity_v1", it)
+            }
+        val fingerprint = SupabaseEndpointRules.sha256("spacedrive-device-v1:$localDeviceId")
+        val displayName = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .take(80)
+            .ifBlank { "Android device" }
+        return supabaseAuthClient.registerDevice(
+            session = session,
+            deviceFingerprintHash = fingerprint,
+            displayName = displayName,
+            appVersion = BuildConfig.VERSION_NAME
+        ).getOrThrow()
+    }
+
+    private suspend fun saveSupabaseAccountSession(session: SupabaseAccountSession) {
+        val encoded = JSONObject()
+            .put("access_token", session.accessToken)
+            .put("refresh_token", session.refreshToken)
+            .put("user_id", session.userId)
+            .put("email", session.email)
+            .put("expires_at_ms", session.expiresAtMs)
+            .toString()
+        repository.saveSetting("supabase_account_session_v1", encoded)
+    }
+
+    private suspend fun loadSupabaseAccountSession(): SupabaseAccountSession? {
+        val encoded = repository.loadSetting("supabase_account_session_v1")
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val value = JSONObject(encoded)
+            SupabaseAccountSession(
+                accessToken = value.getString("access_token"),
+                refreshToken = value.getString("refresh_token"),
+                userId = value.getString("user_id"),
+                email = value.optString("email"),
+                expiresAtMs = value.getLong("expires_at_ms")
+            )
+        }.getOrNull()
+    }
+
+    private suspend fun clearSupabaseAccountSession() {
+        repository.saveSetting("supabase_account_session_v1", "")
     }
 
     fun setAiRoutingMode(mode: AiRoutingMode) {
