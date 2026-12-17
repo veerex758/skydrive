@@ -666,7 +666,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         downloadMonitor?.cancel()
         val downloadId = _uiState.value.downloadId ?: downloads.currentDownloadId()
-        BackgroundOperations.cancelAllOperations(application)
+        BackgroundOperations.cancelAllOperations(getApplication<Application>())
 
         viewModelScope.launch {
             activeModelOperation?.join()
