@@ -492,7 +492,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val charsPerSecond = totalCharacters * 1000.0 / totalMs.toDouble()
 
             val report = buildString {
-                appendLine("Skydive local model benchmark")
+                appendLine("SpaceDrive local model benchmark")
                 appendLine("Model: Qwen3 0.6B dynamic INT4")
                 appendLine("Backend: CPU")
                 appendLine("Prompts completed: " + results.size + " / " + prompts.size)
