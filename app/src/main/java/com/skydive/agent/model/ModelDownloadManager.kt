@@ -1,10 +1,10 @@
-package com.skydive.agent.model
+package com.spacedrive.agent.model
 
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import com.skydive.agent.core.ModelGeneration
+import com.spacedrive.agent.core.ModelGeneration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,7 +46,7 @@ class ModelDownloadManager(context: Context) {
         }
 
         val request = DownloadManager.Request(Uri.parse(MODEL_URL))
-            .setTitle("Skydive local AI model")
+            .setTitle("SpaceDrive local AI model")
             .setDescription("Qwen3 0.6B · 343 MB · Apache 2.0")
             .setMimeType("application/octet-stream")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
