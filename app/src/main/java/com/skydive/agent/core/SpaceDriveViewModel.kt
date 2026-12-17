@@ -1,6 +1,7 @@
 package com.skydive.agent.core
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.skydive.agent.BuildConfig
@@ -164,6 +165,40 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun importModel(uri: Uri) {
+        if (_uiState.value.modelBusy || _uiState.value.modelInstalled) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(modelBusy = true, modelStatus = "Importing existing model and verifying SHA-256…", planningError = null)
+            }
+            val result = downloads.importModel(uri)
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = true,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            downloadId = null,
+                            downloadProgress = 0,
+                            modelStatus = "Existing model imported into private storage and SHA-256 verified. No model download was used."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = false,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            modelStatus = failure.message ?: "The selected model could not be imported."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     private fun watchDownload(id: Long) {
         downloadMonitor?.cancel()
         downloadMonitor = viewModelScope.launch {
@@ -321,6 +356,30 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     modelLoaded = false,
                     modelStatus = if (result.isSuccess) "Model unloaded; memory released."
                     else (result.exceptionOrNull()?.message ?: "Model unload failed.")
+                )
+            }
+        }
+    }
+
+    fun releaseModelForMemoryPressure() {
+        if (!localModel.isLoaded) return
+        planningJob?.cancel()
+        localModel.cancelCurrentGeneration()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(modelBusy = true, planning = false, modelStatus = "Android reported memory pressure. Releasing local model memory…")
+            }
+            val result = localModel.unload()
+            _uiState.update {
+                it.copy(
+                    modelBusy = false,
+                    modelLoaded = false,
+                    modelStatus = if (result.isSuccess) {
+                        "Local model was unloaded automatically to protect Android memory. Lightweight mode remains available."
+                    } else {
+                        "Android reported memory pressure. The local model could not be released cleanly: " +
+                            (result.exceptionOrNull()?.message ?: "unknown error")
+                    }
                 )
             }
         }

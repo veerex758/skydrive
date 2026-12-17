@@ -1,27 +1,34 @@
 package com.skydive.agent.model
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceProfilerTest {
     private fun profile(
-        availableRamMb: Long = DeviceProfiler.MINIMUM_FREE_RAM_FOR_MODEL_MB,
+        availableRamMb: Long = 3_000L,
         freeStorageMb: Long = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_LOAD_MB,
-        thermalStatus: String = "NONE"
+        thermalStatus: String = "NONE",
+        totalRamMb: Long = 4_096L,
+        systemLowMemory: Boolean = false,
+        appHeapClassMb: Int = 512,
+        androidLowMemoryThresholdMb: Long = 200L
     ) = DeviceProfile(
         manufacturer = "Infinix",
         model = "X6525D",
         hardware = "test-hardware",
-        socManufacturer = "MediaTek",
-        socModel = "test-soc",
+        socManufacturer = "Unisoc",
+        socModel = "T606",
         systemBuild = "test-build",
         androidVersion = "14",
         sdkInt = 34,
-        supportedAbis = listOf("arm64-v8a"),
-        totalRamMb = 4096L,
+        supportedAbis = listOf("armeabi-v7a", "armeabi"),
+        totalRamMb = totalRamMb,
         availableRamMb = availableRamMb,
-        appHeapClassMb = 512,
+        systemLowMemory = systemLowMemory,
+        androidLowMemoryThresholdMb = androidLowMemoryThresholdMb,
+        appHeapClassMb = appHeapClassMb,
         appPssMb = 120,
         freeStorageMb = freeStorageMb,
         thermalStatus = thermalStatus,
@@ -30,30 +37,35 @@ class DeviceProfilerTest {
     )
 
     @Test
-    fun blocksModelLoadBelowAvailableRamThreshold() {
-        val reason = DeviceProfiler.modelLoadBlockReason(
-            profile(availableRamMb = DeviceProfiler.MINIMUM_FREE_RAM_FOR_MODEL_MB - 1)
-        )
-        assertTrue(reason?.contains("available RAM") == true)
+    fun blocksModelLoadBelowCalculatedAvailableMemoryBudget() {
+        val sample = profile()
+        val required = DeviceProfiler.modelMemoryBudget(sample).requiredAvailableRamMb
+        val reason = DeviceProfiler.modelLoadBlockReason(sample.copy(availableRamMb = required - 1L))
+        assertTrue(reason?.contains("preflight estimates") == true)
     }
 
     @Test
-    fun blocksFullModelWhenAndroidAppMemoryClassIsTooSmall() {
-        val reason = DeviceProfiler.modelLoadBlockReason(
-            profile().copy(appHeapClassMb = DeviceProfiler.MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB - 1)
-        )
-        assertTrue(reason?.contains("app memory class") == true)
+    fun doesNotUseAndroidAppHeapClassAsAHardGate() {
+        assertNull(DeviceProfiler.modelLoadBlockReason(profile(appHeapClassMb = 128)))
     }
 
     @Test
-    fun allowsPreflightAtRamAndStorageThresholdWhenCool() {
+    fun blocksModelLoadWhenAndroidReportsSystemWideLowMemory() {
+        val reason = DeviceProfiler.modelLoadBlockReason(
+            profile(availableRamMb = 10_000L, systemLowMemory = true)
+        )
+        assertTrue(reason?.contains("system-wide low memory") == true)
+    }
+
+    @Test
+    fun allowsLoadWhenCalculatedBudgetStorageAndThermalsAreSafe() {
         assertNull(DeviceProfiler.modelLoadBlockReason(profile()))
     }
 
     @Test
     fun blocksModelLoadWhenRuntimeCacheStorageIsLow() {
         val reason = DeviceProfiler.modelLoadBlockReason(
-            profile(freeStorageMb = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_LOAD_MB - 1)
+            profile(freeStorageMb = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_LOAD_MB - 1L)
         )
         assertTrue(reason?.contains("runtime cache") == true)
     }
@@ -67,17 +79,23 @@ class DeviceProfilerTest {
     @Test
     fun blocksModelDownloadWhenThereIsNotEnoughStorageForVerifiedCopy() {
         val reason = DeviceProfiler.modelDownloadBlockReason(
-            profile(freeStorageMb = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB - 1)
+            profile(freeStorageMb = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB - 1L)
         )
         assertTrue(reason?.contains("verified private copy") == true)
     }
 
     @Test
-    fun deviceReportIncludesSocSystemBuildAndHonestAcceleratorState() {
-        val report = profile().asReport()
-        assertTrue(report.contains("SoC manufacturer: MediaTek"))
-        assertTrue(report.contains("SoC model: test-soc"))
-        assertTrue(report.contains("System build: test-build"))
-        assertTrue(report.contains("Accelerators: Not probed"))
+    fun deviceReportIncludesSystemMemoryBudgetAndDiagnosticHeapClass() {
+        val report = profile(appHeapClassMb = 128).asReport()
+        assertTrue(report.contains("App heap class (diagnostic only): 128 MB"))
+        assertTrue(report.contains("KV cache: 448 MB"))
+        assertTrue(report.contains("Required available RAM:"))
+        assertTrue(report.contains("Android low-memory state: false"))
+    }
+
+    @Test
+    fun downloadAndLoadStorageThresholdsRemainSeparate() {
+        assertTrue(DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB >
+            DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_LOAD_MB)
     }
 }

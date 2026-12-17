@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.security.MessageDigest
 
 data class DownloadSnapshot(
@@ -128,6 +129,66 @@ class ModelDownloadManager(context: Context) {
         preferences.edit().remove(KEY_DOWNLOAD_ID).apply()
     }
 
+    /**
+     * Imports a user-selected model via the Android Storage Access Framework.
+     * Only the exact published Qwen3 INT4 artifact is accepted. The source is
+     * read through the granted URI; no broad storage permission is requested.
+     */
+    suspend fun importModel(uri: Uri): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val destinationDirectory = File(appContext.filesDir, "models")
+            check(destinationDirectory.exists() || destinationDirectory.mkdirs()) {
+                "Cannot create private model storage."
+            }
+            val staging = File(destinationDirectory, MODEL_FILE_NAME + ".importing")
+            val destination = installedModelFile()
+            staging.delete()
+
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                var copiedBytes = 0L
+                val input = appContext.contentResolver.openInputStream(uri)
+                    ?: error("Android could not open the selected model file.")
+                input.use { source ->
+                    FileOutputStream(staging).use { output ->
+                        val buffer = ByteArray(1024 * 1024)
+                        while (true) {
+                            val read = source.read(buffer)
+                            if (read < 0) break
+                            copiedBytes += read
+                            check(copiedBytes <= MAXIMUM_BYTES) {
+                                "Selected file is larger than the supported Qwen3 model artifact."
+                            }
+                            digest.update(buffer, 0, read)
+                            output.write(buffer, 0, read)
+                        }
+                        output.fd.sync()
+                    }
+                }
+
+                check(copiedBytes >= MINIMUM_BYTES) {
+                    "Selected file is too small to be the Qwen3 0.6B model."
+                }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                check(actualHash.equals(EXPECTED_SHA256, ignoreCase = true)) {
+                    "This is not the exact verified SpaceDrive Qwen3 INT4 model. The file was rejected."
+                }
+
+                // The verified staging file is in the same private directory, so rename is atomic.
+                if (destination.exists()) {
+                    check(destination.delete()) { "An older model file could not be replaced." }
+                }
+                check(staging.renameTo(destination)) {
+                    "The verified model could not be moved into SpaceDrive private storage."
+                }
+                preferences.edit().remove(KEY_DOWNLOAD_ID).apply()
+                destination
+            } finally {
+                staging.delete()
+            }
+        }
+    }
+
     suspend fun verifyInstalledModel(): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val file = installedModelFile()
@@ -166,5 +227,6 @@ class ModelDownloadManager(context: Context) {
         private const val KEY_DOWNLOAD_ID = "download_id"
         private const val INVALID_ID = -1L
         private const val MINIMUM_BYTES = 300L * 1024L * 1024L
+        private const val MAXIMUM_BYTES = 600L * 1024L * 1024L
     }
 }
