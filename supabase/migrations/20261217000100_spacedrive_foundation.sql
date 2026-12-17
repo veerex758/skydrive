@@ -1,5 +1,7 @@
 -- SpaceDrive foundation storage. Apply only to a dedicated SpaceDrive Supabase project.
 -- User content is client-encrypted; the database stores ciphertext and metadata only.
+-- pgcrypto hashes per-device proof tokens so their plaintext never reaches Postgres.
+create extension if not exists pgcrypto with schema extensions;
 
 create table if not exists public.spacedrive_profiles (
     user_id uuid primary key references auth.users(id) on delete cascade,
@@ -32,7 +34,7 @@ create table if not exists public.spacedrive_device_sessions (
     id uuid primary key,
     user_id uuid not null references auth.users(id) on delete cascade,
     device_id uuid not null,
-    refresh_token_hash text not null check (refresh_token_hash ~ '^[0-9a-f]{64}$'),
+    device_proof_hash text not null check (device_proof_hash ~ '^[0-9a-f]{64}$'),
     created_at timestamptz not null default now(),
     last_used_at timestamptz not null default now(),
     expires_at timestamptz not null,
@@ -124,6 +126,69 @@ create table if not exists public.spacedrive_audit_events (
 create index if not exists spacedrive_audit_events_user_created_idx
     on public.spacedrive_audit_events(user_id, created_at desc);
 
+-- Every app-facing data request must present an unexpired device session proof.
+-- The raw proof is sent over TLS in a dedicated header; only its SHA-256 hash is
+-- stored in this database. Revoking a phone invalidates its proof immediately,
+-- even while its Supabase Auth JWT is otherwise still within its expiry window.
+create or replace function public.spacedrive_current_device_id()
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = public, auth, extensions, pg_temp
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_headers jsonb;
+    v_session_id uuid;
+    v_proof text;
+    v_device_id uuid;
+begin
+    if v_user_id is null then
+        return null;
+    end if;
+
+    v_headers := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb;
+    v_session_id := nullif(v_headers ->> 'x-spacedrive-device-session', '')::uuid;
+    v_proof := v_headers ->> 'x-spacedrive-device-proof';
+    if v_session_id is null or v_proof is null or v_proof !~ '^[0-9a-f]{64}$' then
+        return null;
+    end if;
+
+    select s.device_id into v_device_id
+    from public.spacedrive_device_sessions s
+    join public.spacedrive_devices d
+      on d.id = s.device_id and d.user_id = s.user_id
+    where s.id = v_session_id
+      and s.user_id = v_user_id
+      and s.device_proof_hash = encode(extensions.digest(v_proof, 'sha256'), 'hex')
+      and s.revoked_at is null
+      and s.expires_at > now()
+      and d.revoked_at is null;
+
+    return v_device_id;
+exception
+    when others then
+        return null;
+end;
+$$;
+
+revoke all on function public.spacedrive_current_device_id() from public, anon;
+grant execute on function public.spacedrive_current_device_id() to authenticated;
+
+create or replace function public.spacedrive_device_session_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, auth, extensions, pg_temp
+as $$
+    select public.spacedrive_current_device_id() is not null
+$$;
+
+revoke all on function public.spacedrive_device_session_is_active() from public, anon;
+grant execute on function public.spacedrive_device_session_is_active() to authenticated;
+
 alter table public.spacedrive_profiles enable row level security;
 alter table public.spacedrive_devices enable row level security;
 alter table public.spacedrive_device_sessions enable row level security;
@@ -133,46 +198,50 @@ alter table public.spacedrive_file_references enable row level security;
 alter table public.spacedrive_audit_events enable row level security;
 
 create policy spacedrive_profiles_read_own on public.spacedrive_profiles
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 create policy spacedrive_profiles_insert_own on public.spacedrive_profiles
-    for insert to authenticated with check (user_id = (select auth.uid()));
+    for insert to authenticated with check (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 create policy spacedrive_profiles_update_own on public.spacedrive_profiles
-    for update to authenticated using (user_id = (select auth.uid()))
-    with check (user_id = (select auth.uid()));
+    for update to authenticated using (
+      user_id = (select auth.uid()) and public.spacedrive_device_session_is_active()
+    )
+    with check (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 
 create policy spacedrive_devices_read_own on public.spacedrive_devices
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 
 -- Authenticated users may list their own session metadata, but never token hashes.
 create policy spacedrive_device_sessions_read_own on public.spacedrive_device_sessions
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 revoke select on public.spacedrive_device_sessions from anon, authenticated;
 grant select (id, user_id, device_id, created_at, last_used_at, expires_at, revoked_at, revoke_reason)
     on public.spacedrive_device_sessions to authenticated;
 
 create policy spacedrive_sync_items_read_own on public.spacedrive_sync_items
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 -- Sync writes are allowed only through the compare-and-swap RPC below.
 create policy spacedrive_sync_conflicts_read_own on public.spacedrive_sync_conflicts
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 
 create policy spacedrive_file_references_read_own on public.spacedrive_file_references
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 create policy spacedrive_file_references_insert_own on public.spacedrive_file_references
     for insert to authenticated with check (
-      user_id = (select auth.uid()) and exists (
+      user_id = (select auth.uid()) and public.spacedrive_device_session_is_active() and exists (
         select 1 from public.spacedrive_devices d
         where d.id = device_id and d.user_id = (select auth.uid()) and d.revoked_at is null
       )
     );
 create policy spacedrive_file_references_update_own on public.spacedrive_file_references
-    for update to authenticated using (user_id = (select auth.uid()))
-    with check (user_id = (select auth.uid()));
+    for update to authenticated using (
+      user_id = (select auth.uid()) and public.spacedrive_device_session_is_active()
+    )
+    with check (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 create policy spacedrive_file_references_delete_own on public.spacedrive_file_references
-    for delete to authenticated using (user_id = (select auth.uid()));
+    for delete to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 
 create policy spacedrive_audit_events_read_own on public.spacedrive_audit_events
-    for select to authenticated using (user_id = (select auth.uid()));
+    for select to authenticated using (user_id = (select auth.uid()) and public.spacedrive_device_session_is_active());
 -- Audit inserts are server-owned. Client devices can read their own history but
 -- cannot forge or rewrite trusted device/security events.
 -- Explicit grants complement RLS. Sync writes remain RPC-only; sessions expose no token hashes.
@@ -254,6 +323,62 @@ revoke all on function public.spacedrive_register_device(text, text, text)
 grant execute on function public.spacedrive_register_device(text, text, text)
     to authenticated;
 
+create or replace function public.spacedrive_open_device_session(
+    p_device_id uuid,
+    p_device_proof text
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth, extensions, pg_temp
+as $$
+declare
+    v_user_id uuid := auth.uid();
+    v_session_id uuid := gen_random_uuid();
+    v_expires_at timestamptz := now() + interval '30 days';
+begin
+    if v_user_id is null then
+        raise exception 'authentication_required' using errcode = '28000';
+    end if;
+    if p_device_proof is null or p_device_proof !~ '^[0-9a-f]{64}$' then
+        raise exception 'invalid_device_proof' using errcode = '22023';
+    end if;
+    if not exists (
+        select 1 from public.spacedrive_devices d
+        where d.id = p_device_id
+          and d.user_id = v_user_id
+          and d.revoked_at is null
+    ) then
+        raise exception 'device_not_authorized' using errcode = '42501';
+    end if;
+
+    -- A new login rotates this installation's device proof.
+    update public.spacedrive_device_sessions
+    set revoked_at = coalesce(revoked_at, now()),
+        revoke_reason = 'session_rotated'
+    where device_id = p_device_id
+      and user_id = v_user_id
+      and revoked_at is null;
+
+    insert into public.spacedrive_device_sessions (
+        id, user_id, device_id, device_proof_hash, expires_at
+    ) values (
+        v_session_id,
+        v_user_id,
+        p_device_id,
+        encode(extensions.digest(p_device_proof, 'sha256'), 'hex'),
+        v_expires_at
+    );
+
+    return jsonb_build_object(
+        'id', v_session_id,
+        'expires_at', v_expires_at
+    );
+end;
+$$;
+
+revoke all on function public.spacedrive_open_device_session(uuid, text) from public, anon;
+grant execute on function public.spacedrive_open_device_session(uuid, text) to authenticated;
+
 create or replace function public.spacedrive_revoke_device(p_device_id uuid)
 returns jsonb
 language plpgsql
@@ -267,6 +392,9 @@ begin
     if v_user_id is null then
         raise exception 'authentication_required' using errcode = '28000';
     end if;
+    if not public.spacedrive_device_session_is_active() then
+        raise exception 'device_session_required' using errcode = '42501';
+    end if;
 
     update public.spacedrive_devices
     set revoked_at = coalesce(revoked_at, now()),
@@ -277,6 +405,11 @@ begin
     if not found then
         raise exception 'device_not_found' using errcode = 'P0002';
     end if;
+
+    update public.spacedrive_device_sessions
+    set revoked_at = coalesce(revoked_at, now()),
+        revoke_reason = 'device_revoked'
+    where device_id = v_revoked_id and user_id = v_user_id;
 
     insert into public.spacedrive_audit_events(user_id, device_id, event_type, encrypted_details)
     values (v_user_id, v_revoked_id, 'device_revoked', '');
@@ -303,6 +436,7 @@ set search_path = public, auth, pg_temp
 as $$
 declare
     v_user_id uuid := auth.uid();
+    v_current_device_id uuid;
     v_version bigint;
     v_ciphertext text;
     v_sync_id uuid;
@@ -319,11 +453,12 @@ begin
     if p_payload_sha256 is null or p_payload_sha256 !~ '^[0-9a-f]{64}$' then
         raise exception 'invalid_payload_hash' using errcode = '22023';
     end if;
-    if not exists (
-        select 1 from public.spacedrive_devices d
-        where d.id = p_device_id and d.user_id = v_user_id and d.revoked_at is null
-    ) then
-        raise exception 'device_not_authorized' using errcode = '42501';
+    v_current_device_id := public.spacedrive_current_device_id();
+    if v_current_device_id is null then
+        raise exception 'device_session_required' using errcode = '42501';
+    end if;
+    if p_device_id <> v_current_device_id then
+        raise exception 'device_session_mismatch' using errcode = '42501';
     end if;
 
     -- Serialize writes for one logical object, including first-write races.
@@ -408,6 +543,9 @@ declare
 begin
     if v_user_id is null then
         raise exception 'authentication_required' using errcode = '28000';
+    end if;
+    if not public.spacedrive_device_session_is_active() then
+        raise exception 'device_session_required' using errcode = '42501';
     end if;
     if p_resolution not in ('keep_local', 'keep_remote', 'merged') then
         raise exception 'invalid_conflict_resolution' using errcode = '22023';

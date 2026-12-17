@@ -2,6 +2,7 @@ package com.skydive.agent.core
 
 import java.util.Base64
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,19 @@ class SupabaseEndpointRulesTest {
         assertThrows(IllegalArgumentException::class.java) {
             SupabaseEndpointRules.validatePublicAnonKey("sb_secret_example")
         }
+    }
+
+    @Test
+    fun createsUniqueHighEntropyDeviceProofs() {
+        val client = SupabaseAuthClient(
+            "https://project-ref.supabase.co",
+            "sb_publishable_example"
+        )
+        val first = client.newDeviceProof()
+        val second = client.newDeviceProof()
+        assertTrue(first.matches(Regex("^[0-9a-f]{64}$")))
+        assertTrue(second.matches(Regex("^[0-9a-f]{64}$")))
+        assertNotEquals(first, second)
     }
 
     @Test

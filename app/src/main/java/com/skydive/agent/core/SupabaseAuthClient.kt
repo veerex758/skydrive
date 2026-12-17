@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 
 data class SupabaseAccountSession(
@@ -16,6 +17,15 @@ data class SupabaseAccountSession(
     val refreshToken: String,
     val userId: String,
     val email: String,
+    val expiresAtMs: Long,
+    val deviceSessionId: String? = null,
+    val deviceProof: String? = null,
+    val deviceSessionExpiresAtMs: Long? = null
+)
+
+data class SupabaseDeviceSession(
+    val id: String,
+    val proof: String,
     val expiresAtMs: Long
 )
 
@@ -56,6 +66,12 @@ internal object SupabaseEndpointRules {
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    fun newDeviceProof(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
 
     fun validatePublicAnonKey(value: String) {
         require(value.isNotBlank()) { "The Supabase public anon/publishable key is missing." }
@@ -161,24 +177,60 @@ class SupabaseAuthClient(
         }
     }
 
-    suspend fun listDevices(session: SupabaseAccountSession): Result<List<SupabaseDevice>> =
+    suspend fun openDeviceSession(
+        session: SupabaseAccountSession,
+        deviceId: String,
+        deviceProof: String
+    ): Result<SupabaseDeviceSession> {
+        if (!Regex("^[0-9a-f]{64}$").matches(deviceProof)) {
+            return Result.failure(IllegalArgumentException("The device proof is invalid."))
+        }
+        return request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_open_device_session",
+            body = JSONObject()
+                .put("p_device_id", deviceId)
+                .put("p_device_proof", deviceProof),
+            accessToken = session.accessToken
+        ).mapCatching { payload ->
+            val id = payload.getString("id")
+            val expiresAt = Instant.parse(payload.getString("expires_at")).toEpochMilli()
+            require(id.isNotBlank() && expiresAt > System.currentTimeMillis()) {
+                "SpaceDrive returned an invalid device session."
+            }
+            SupabaseDeviceSession(id, deviceProof, expiresAt)
+        }
+    }
+
+    suspend fun listDevices(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession
+    ): Result<List<SupabaseDevice>> =
         request(
             method = "GET",
             path = "/rest/v1/spacedrive_devices?select=id,display_name,platform,last_seen_at,revoked_at,created_at" +
                 "&user_id=eq." + queryEncode(session.userId) + "&order=last_seen_at.desc",
             accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof,
             acceptArray = true
         ).mapCatching { payload ->
             val rows = payload.optJSONArray("items") ?: JSONArray()
             (0 until rows.length()).map { parseDevice(rows.getJSONObject(it)) }
         }
 
-    suspend fun revokeDevice(session: SupabaseAccountSession, deviceId: String): Result<Unit> =
+    suspend fun revokeDevice(
+        session: SupabaseAccountSession,
+        deviceId: String,
+        deviceSession: SupabaseDeviceSession
+    ): Result<Unit> =
         request(
             method = "POST",
             path = "/rest/v1/rpc/spacedrive_revoke_device",
             body = JSONObject().put("p_device_id", deviceId),
-            accessToken = session.accessToken
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof
         ).map { Unit }
 
     private fun parseSession(
@@ -201,7 +253,16 @@ class SupabaseAuthClient(
         require(refreshToken.length in 20..8192) { "Supabase returned an invalid refresh token." }
         require(userId.isNotBlank()) { "Supabase did not identify the signed-in account." }
         require(expiresAtMs > System.currentTimeMillis()) { "Supabase returned an expired session." }
-        return SupabaseAccountSession(accessToken, refreshToken, userId, email, expiresAtMs)
+        return SupabaseAccountSession(
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            userId = userId,
+            email = email,
+            expiresAtMs = expiresAtMs,
+            deviceSessionId = previous?.deviceSessionId,
+            deviceProof = previous?.deviceProof,
+            deviceSessionExpiresAtMs = previous?.deviceSessionExpiresAtMs
+        )
     }
 
     private fun parseDevice(row: JSONObject) = SupabaseDevice(
@@ -228,6 +289,8 @@ class SupabaseAuthClient(
         body: JSONObject? = null,
         accessToken: String? = null,
         prefer: String? = null,
+        deviceSessionId: String? = null,
+        deviceProof: String? = null,
         acceptArray: Boolean = false
     ): Result<JSONObject> {
         if (!isConfigured) {
@@ -250,6 +313,13 @@ class SupabaseAuthClient(
                 connection.setRequestProperty("Cache-Control", "no-store")
                 if (accessToken != null) {
                     connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                }
+                require((deviceSessionId == null) == (deviceProof == null)) {
+                    "Both SpaceDrive device-session headers must be supplied together."
+                }
+                if (deviceSessionId != null && deviceProof != null) {
+                    connection.setRequestProperty("x-spacedrive-device-session", deviceSessionId)
+                    connection.setRequestProperty("x-spacedrive-device-proof", deviceProof)
                 }
                 if (prefer != null) connection.setRequestProperty("Prefer", prefer)
                 if (body != null) {

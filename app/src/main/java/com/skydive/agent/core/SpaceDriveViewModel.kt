@@ -748,14 +748,29 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun activateSupabaseAccount(session: SupabaseAccountSession) {
         val outcome = runCatching {
             withContext(Dispatchers.IO) {
-                saveSupabaseAccountSession(session)
                 val device = registerCurrentSupabaseDevice(session)
-                val devices = supabaseAuthClient.listDevices(session).getOrThrow()
-                device to devices
+                val proof = supabaseAuthClient.newDeviceProof()
+                val deviceSession = supabaseAuthClient.openDeviceSession(
+                    session = session,
+                    deviceId = device.id,
+                    deviceProof = proof
+                ).getOrThrow()
+                val authenticatedSession = session.copy(
+                    deviceSessionId = deviceSession.id,
+                    deviceProof = deviceSession.proof,
+                    deviceSessionExpiresAtMs = deviceSession.expiresAtMs
+                )
+                saveSupabaseAccountSession(authenticatedSession)
+                val devices = supabaseAuthClient.listDevices(
+                    authenticatedSession,
+                    deviceSession
+                ).getOrThrow()
+                Triple(device, deviceSession, devices) to authenticatedSession
             }
         }
         outcome.fold(
-            onSuccess = { (device, devices) ->
+            onSuccess = { (deviceState, authenticatedSession) ->
+                val (device, _, devices) = deviceState
                 _uiState.update {
                     it.copy(
                         accountBusy = false,
@@ -826,7 +841,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
             _uiState.update { it.copy(accountBusy = true, accountStatus = "Refreshing connected devices…") }
-            supabaseAuthClient.listDevices(session).fold(
+            supabaseAuthClient.listDevices(
+                session,
+                requireDeviceSession(session)
+            ).fold(
                 onSuccess = { devices ->
                     _uiState.update {
                         it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device list updated.")
@@ -847,7 +865,11 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
             if (session == null) return@launch
             _uiState.update { it.copy(accountBusy = true, accountStatus = "Revoking device access…") }
-            supabaseAuthClient.revokeDevice(session, deviceId).fold(
+            supabaseAuthClient.revokeDevice(
+                session,
+                deviceId,
+                requireDeviceSession(session)
+            ).fold(
                 onSuccess = {
                     if (deviceId == _uiState.value.accountDeviceId) {
                         supabaseAuthClient.signOut(session)
@@ -863,7 +885,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                             )
                         }
                     } else {
-                        supabaseAuthClient.listDevices(session).fold(
+                        supabaseAuthClient.listDevices(
+                            session,
+                            requireDeviceSession(session)
+                        ).fold(
                             onSuccess = { devices ->
                                 _uiState.update {
                                     it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device access revoked.")
@@ -893,7 +918,21 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             if (session == null) return@launch
             _uiState.update { it.copy(accountBusy = true, accountStatus = "Revoking this device and signing out…") }
             val deviceId = _uiState.value.accountDeviceId
-            val revokeResult = deviceId?.let { supabaseAuthClient.revokeDevice(session, it) }
+            val revokeResult = deviceId?.let {
+                session.deviceSessionId?.let { deviceSessionId ->
+                    session.deviceProof?.let { proof ->
+                        supabaseAuthClient.revokeDevice(
+                            session,
+                            it,
+                            SupabaseDeviceSession(
+                                id = deviceSessionId,
+                                proof = proof,
+                                expiresAtMs = session.deviceSessionExpiresAtMs ?: 0L
+                            )
+                        )
+                    }
+                }
+            }
             val signOutResult = supabaseAuthClient.signOut(session)
             withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
             val warning = when {
@@ -943,6 +982,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             .put("user_id", session.userId)
             .put("email", session.email)
             .put("expires_at_ms", session.expiresAtMs)
+            .put("device_session_id", session.deviceSessionId)
+            .put("device_proof", session.deviceProof)
+            .put("device_session_expires_at_ms", session.deviceSessionExpiresAtMs)
             .toString()
         repository.saveSetting("supabase_account_session_v1", encoded)
     }
@@ -957,9 +999,24 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 refreshToken = value.getString("refresh_token"),
                 userId = value.getString("user_id"),
                 email = value.optString("email"),
-                expiresAtMs = value.getLong("expires_at_ms")
+                expiresAtMs = value.getLong("expires_at_ms"),
+                deviceSessionId = value.optString("device_session_id").takeIf { it.isNotBlank() && it != "null" },
+                deviceProof = value.optString("device_proof").takeIf { it.isNotBlank() && it != "null" },
+                deviceSessionExpiresAtMs = value.optLong("device_session_expires_at_ms").takeIf { it > 0L }
             )
         }.getOrNull()
+    }
+
+    private fun requireDeviceSession(session: SupabaseAccountSession): SupabaseDeviceSession {
+        val id = session.deviceSessionId
+            ?: throw IllegalStateException("This device has no active SpaceDrive device session. Sign in again.")
+        val proof = session.deviceProof
+            ?: throw IllegalStateException("This device has no active SpaceDrive device proof. Sign in again.")
+        val expiresAt = session.deviceSessionExpiresAtMs ?: 0L
+        require(expiresAt > System.currentTimeMillis()) {
+            "This device session has expired. Sign in again to renew device access."
+        }
+        return SupabaseDeviceSession(id, proof, expiresAt)
     }
 
     private suspend fun clearSupabaseAccountSession() {

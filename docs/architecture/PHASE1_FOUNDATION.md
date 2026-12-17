@@ -52,7 +52,7 @@ The gateway is a proposal service. It cannot execute Android actions. Android ap
 
 Room holds task records, notes and secure settings on the handset. Redis is limited to short-lived pairing/session state and rate limiting; it is not the permanent task database.
 
-The dedicated Supabase migration now defines a durable per-user encrypted sync store, device ownership, opaque file references, append-only audit history and compare-and-swap conflict resolution. Its RLS and RPC behaviour are tested locally. The Android account client now supports email signup/sign-in, encrypted session restoration, device registration/listing and revocation. End-to-end data sync remains blocked until a dedicated project is provisioned and a cross-device user sync key and Android sync adapter are wired and tested. GitHub Actions expects SPACEDRIVE_SUPABASE_URL and SPACEDRIVE_SUPABASE_ANON_KEY as repository variables after provisioning. Do not repurpose Redis for permanent user data.
+The dedicated Supabase project is provisioned and healthy (project ref sagwweyogrygxdwwzofy, eu-west-1), and its foundation migration is applied. The schema defines per-user encrypted sync, device ownership, opaque file references, append-only audit history and compare-and-swap conflict resolution. Every protected data request now requires an unexpired per-device proof header in addition to the Supabase Auth JWT; only the SHA-256 proof hash is stored, and revocation immediately blocks row reads and writes. The Android account client creates and persists the per-device proof inside the Keystore-encrypted settings store and sends it on protected requests. The Android sync adapter and cross-device user key envelope still need implementation. Do not repurpose Redis for permanent user data.
 
 ## Environment separation and deployment evidence
 
@@ -91,17 +91,17 @@ Release signing remains conditional on owner-managed protected GitHub secrets. N
 | Define package/module boundaries | Documented | Single Gradle app retained; UI/core/actions/data/model boundaries and cloud/shared boundaries documented |
 | API contracts and shared data models | Verified locally | OpenAPI + versioned task-plan JSON Schema; 9 Android/cloud capabilities and 5 routes pass contract checks |
 | Separate Dev / Preview / Production | Partial | Vercel environment scopes exist; the existing Preview health endpoint passes, but the current Production alias returns 404 and the new PR has no verified Preview deployment yet |
-| Authentication and device identity | Client implemented; live blocked | Email signup/login, session refresh/storage, device registration/list/revocation are wired; live verification requires the isolated Supabase project and keys |
+| Authentication and device identity | Implemented; handset E2E pending | Email signup/login, encrypted Auth session, device proof rotation/headers, listing and immediate server-side revocation are wired; user signup and two-device verification remain |
 | Permission framework and audit history | Implemented locally | Per-step approvals, 30-day cloud-consent expiry, encrypted transactional audit records and Activity history are implemented; user-facing retention controls and all capability-specific scopes remain future hardening |
-| Local-first data | Schema verified; sync partial | Encrypted Room and cloud storage schema exist; RLS, version-checked sync and conflict resolution pass PGlite tests; live apply, cross-device key envelope and Android sync adapter remain open |
+| Local-first data | Live schema applied; sync partial | Seven RLS tables, pgcrypto-backed per-device proof, immediate revocation, version-checked sync and conflict resolution pass PGlite tests; Android sync adapter and cross-device key envelope remain open |
 | CI and release process | Verified on last published commit | Full Android tests, lint, APK/AAB assembly, signed-artifact verification and checksums passed; the new migration test has been added to CI and must pass on the next run |
 
 ### Live provisioning blocker
 
 The selected Victor Supabase organization is at its free-project limit (two active projects). Creation of a new `spacedrive-core` project was rejected. Existing Commerce and ProofPort projects were not paused, deleted or modified, and the Aivanta project was not reused. The migration is checked into the repository and passes a local PostgreSQL-compatible test, but it has **not** been applied to a live Supabase project. No Supabase credentials were added to Vercel or the Android build.
 
-A project owner must select an available dedicated Supabase organization or authorize a paid-plan change before live account authentication, device registration and cloud synchronization can be completed. SpaceDrive data must remain separate from Commerce, ProofPort and Aivanta.
+The dedicated project is now available. Remaining live checks are user-driven signup/login, device registration on the handset, multi-device revocation and eventual encrypted two-device sync. SpaceDrive data must remain separate from Commerce, ProofPort and Aivanta.
 
-Production has not been redeployed or modified. Its current health route still needs an approved rollout of the current cloud gateway after Preview verification.
+Production has not been redeployed or modified. Its current health route still needs an approved rollout of the current cloud gateway after Preview verification. Release APKs remain cloud-disabled until Production endpoint and Supabase values are explicitly configured.
 
 Phase 2 must not be declared started until these live database, account-authentication and Preview/Production verification gates are closed or explicitly descoped by the product owner.
