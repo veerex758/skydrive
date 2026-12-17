@@ -8,8 +8,8 @@ SpaceDrive is an Android-first assistant with local-first inference and optional
 
 1. Presentation: Jetpack Compose Assistant, Tasks, Models, Activity and Settings destinations.
 2. Local model runtime: LiteRT-LM Engine on a dedicated single-thread executor; request-scoped Conversations; CPU backend for the first Infinix profile.
-3. Model assets: user-triggered Android DownloadManager flow, app-specific download staging, exact size and SHA-256 checks, private app storage and removable model file.
-4. Device profile: Android build, ABI, total/available RAM, app heap class, app PSS and free app storage.
+3. Model assets: user-triggered Android DownloadManager flow or Android Storage Access Framework import, exact SHA-256 verification, private app storage and removable model file.
+4. Device profile and adaptive runtime: Android build, ABI and 64-bit capability, CPU core count, physical total/available RAM, Android low-memory state and threshold, low-RAM device flag, app PSS, storage and thermal status. App heap class is diagnostic only.
 5. AI routing: Automatic, Local only and Cloud only modes. Automatic always prefers the local model and only falls back to cloud when the user has opted in and a gateway token is configured.
 6. Cloud auth and planner: HTTPS-only Android client; one-time pairing code, 15-minute HS256 access JWT, rotating 90-day refresh session, server-side session checks and revocation in Upstash Redis; refresh credentials encrypted in Android Keystore; server-side provider credentials; per-session hourly request limit that fails closed when unavailable.
 7. Task planner: strict JSON parser, maximum five steps, explicit capability allowlist, fixed risk assignment and argument validation.
@@ -38,11 +38,17 @@ SpaceDrive is an Android-first assistant with local-first inference and optional
 
 The Android manifest declares package visibility only for the same fixed supported-app list. No general AccessibilityService, screen scraping or MediaProjection capture path is enabled. Unsupported capabilities are rejected by the parser before reaching the action executor.
 
-## Low-memory profile
+## Adaptive runtime and low-memory safety
 
-The first target is the Infinix X6525D, Android 14, with 4 GB RAM reported by the user. The app measures available RAM, Android app memory class, app PSS, storage and thermal state before model loading. The full-model preflight currently requires at least 2,200 MB available RAM and a 512 MB Android app memory class; these are conservative compatibility heuristics informed by published reference measurements, not verified minimum runtime requirements for the Infinix. A native allocation can still fail after preflight, and that failure is surfaced to the UI. Model files are not bundled in the APK.
+SpaceDrive does not use a per-device allowlist or a hard Android app heap-class gate. At load time it measures current physical RAM headroom, Android's low-memory state and threshold, thermal status, storage, CPU/ABI information and current app PSS. MemFusion/virtual RAM is deliberately excluded because it is not equivalent to physical memory for native model weights and inference buffers.
 
-When the full model is incompatible, TaskPlanner can use a deterministic lightweight local fallback for five narrowly defined requests: open Settings, save a private note, search Maps, open a validated HTTPS URL, and prepare the phone dialer. This path uses fixed rules, not generative AI; it rejects unsupported or ambiguous requests and still requires the existing per-step user approval. It is available in Automatic and Local only modes, but never overrides Cloud only mode.
+For the currently supported Qwen3 0.6B INT4 artifact, the selector evaluates 2,048-, 1,024- and 512-token context profiles. Each estimate includes model weights, KV cache, inference buffers, LiteRT-LM overhead, an additional safety margin and an Android system reserve. The largest profile that fits is selected. If none fit, the deterministic lightweight planner remains available.
+
+Before initialization, the LiteRT-LM owner rechecks the selected profile and uses the chosen context limit. During native initialization it samples system memory pressure; a successfully initialized engine is immediately released when pressure is detected. Android trim-memory callbacks also ask SpaceDrive to cancel model generation and unload the engine. Native allocation failures remain recoverable UI errors; actual fatal-process behavior and peak RSS still require testing on a representative set of physical devices.
+
+The model library also lets a user select an existing supported Qwen3 .litertlm artifact through Android's document picker. The file is copied to app-private storage and accepted only after exact SHA-256 verification. It does not require broad storage permission or another model download. Files hidden in another app's private sandbox must first be shared or exported by that app.
+
+This adaptive runtime is shared across supported Android devices. Device-specific acceptance testing remains necessary; MemFusion does not move a device into a higher physical-memory tier.
 
 ## Recovery and trust
 
