@@ -22,6 +22,7 @@ import javax.net.ssl.HttpsURLConnection
 class CloudTaskPlanner(
     context: Context,
     private val endpoint: String,
+    private val hasCredentialsProvider: suspend () -> Boolean,
     private val accessTokenProvider: suspend () -> String?
 ) {
     private val appContext = context.applicationContext
@@ -32,7 +33,7 @@ class CloudTaskPlanner(
         if (parsed.scheme != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
             return false
         }
-        return !accessTokenProvider().isNullOrBlank()
+        return hasCredentialsProvider()
     }
 
     fun hasValidatedInternet(): Boolean = try {
@@ -63,6 +64,7 @@ class CloudTaskPlanner(
 
             connection = URL(endpoint).openConnection() as? HttpsURLConnection
                 ?: throw IllegalStateException("The cloud endpoint does not support HTTPS.")
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS

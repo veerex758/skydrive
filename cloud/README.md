@@ -1,46 +1,68 @@
 # SpaceDrive cloud AI gateway
 
-This service is an optional cloud task-planning gateway. The Android app remains local-first and does not require this service for offline operation.
+The cloud service is an optional task-planning extension. Android local inference, the deterministic lightweight fallback, saved plans and action execution continue to work without cloud access.
 
 ## API
 
-`POST /api/v1/plan`
+- \`POST /api/v1/auth/enroll\`: exchanges a one-time pairing code for a 15-minute access token and a rotating refresh token.
+- \`POST /api/v1/auth/refresh\`: rotates the refresh token and issues a new 15-minute access token.
+- \`POST /api/v1/auth/revoke\`: revokes the device session.
+- \`POST /api/v1/plan\`: accepts the current task request and returns a proposed plan.
 
-Request:
-```json
-{ "request": "Open Android settings", "schema": "spacedrive.task-plan.v1" }
-```
+The Android app validates cloud output locally and still requires explicit user approval for every action. The plan API only accepts the task request text. It does not accept files, screen captures, notifications, credentials, private notes or saved task history.
 
-Response:
-```json
-{ "plan": "{...validated JSON task plan...}" }
-```
+## Server configuration
 
-The gateway accepts only a short task request and allows at most 60 planning requests per device subject in each one-hour window. The Redis counter uses an atomic increment-with-expiry operation and the endpoint fails closed when rate-limit storage is unavailable. It does not accept files, screen captures, notifications, credentials, private notes, or saved task history. The Android app validates the returned plan again with its own capability allowlist and still requires user approval for every action.
+Set these as encrypted server-side Vercel environment variables for the cloud project:
 
-## Vercel environment variables
+- \`SPACEDRIVE_CLOUD_JWT_SECRET\`: cryptographically random secret of at least 32 characters. It must remain server-side.
+- \`SPACEDRIVE_AI_API_KEY\`: AI provider key. Never include it in the Android build.
+- \`SPACEDRIVE_AI_COMPLETIONS_URL\`: HTTPS OpenAI-compatible chat completions endpoint.
+- \`SPACEDRIVE_AI_MODEL\`: model identifier supported by the selected endpoint.
+- \`SPACEDRIVE_RATE_LIMIT_REDIS_URL\`: HTTPS Upstash Redis REST URL.
+- \`SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN\`: Upstash Redis REST bearer token.
 
-Configure these as encrypted server-side environment variables in the Vercel project:
+All three auth routes and the planning route use the same Redis database. A Redis outage fails closed for cloud authentication and cloud planning; it does not disable local inference.
 
-- `SPACEDRIVE_CLOUD_JWT_SECRET`: random secret of at least 32 characters.
-- `SPACEDRIVE_AI_API_KEY`: AI provider key; never put this in the Android app.
-- `SPACEDRIVE_AI_COMPLETIONS_URL`: HTTPS OpenAI-compatible chat completions URL.
-- `SPACEDRIVE_AI_MODEL`: model identifier supported by that endpoint.
-- `SPACEDRIVE_RATE_LIMIT_REDIS_URL`: HTTPS Upstash Redis REST URL used for per-device request counters.
-- `SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN`: Upstash Redis REST bearer token. Keep it server-side only.
+The Vercel project root directory must be \`cloud\`. The Android build embeds the public planning endpoint \`https://spacedrive-nine.vercel.app/api/v1/plan\` by default. Override it with the Gradle property \`-PSPACEDRIVE_CLOUD_AI_URL=...\`, the \`SPACEDRIVE_CLOUD_AI_URL\` build environment variable, or the GitHub Actions repository variable of the same name. The URL is public configuration, not a credential.
 
-The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app/api/v1/plan` by default. Override it with the Gradle property `-PSPACEDRIVE_CLOUD_AI_URL=...`, the `SPACEDRIVE_CLOUD_AI_URL` build environment variable, or the GitHub Actions repository variable of the same name. This URL is public configuration, not a secret. Cloud AI remains disabled until the user opts in and enters a valid issued device token.
+## Pair a device
 
-## Beta access tokens
+Pairing is operator-controlled beta enrollment. Generate a short-lived one-time code from a trusted machine with the same Upstash credentials used by Vercel. Do not put the Redis token or JWT signing secret in the Android app.
 
-Issue a short-lived, user/device-scoped token from a trusted machine:
+1. In the \`cloud\` directory, securely pull the Vercel Production environment into the ignored local \`.env.local\` file:
+   \`\`\`bash
+   npx vercel env pull .env.local --environment production
+   \`\`\`
+2. Load the local file in your current trusted shell and create a one-time pairing code:
+   \`\`\`bash
+   set -a
+   . ./.env.local
+   set +a
+   node scripts/create-pairing-code.mjs <owner-or-user-id> 15
+   \`\`\`
+3. Enter the printed one-time code in SpaceDrive Android Settings and select **Connect this device securely**. The code is single-use and expires after 15 minutes.
 
-```bash
-SPACEDRIVE_CLOUD_JWT_SECRET='the-same-server-secret' node scripts/issue-access-token.mjs <user-or-device-id> 7
-```
+The owner/user ID becomes the device session's subject and is used for per-session rate-limit partitioning. The pairing code is stored in Redis only as a SHA-256 hash. The enrollment endpoint atomically consumes the code, so it cannot be used twice.
 
-Paste the resulting token into SpaceDrive Settings. The app encrypts it using Android Keystore. Do not commit the server signing secret or issued tokens. Tokens expire; issue a new one when needed.
+## Token and session handling
+
+- Access JWTs are valid for 15 minutes and are checked against the server-side device session on every plan request.
+- Refresh tokens are random, stored on Android only inside the existing Android Keystore-encrypted settings store, and stored in Redis only as a SHA-256 hash.
+- Each refresh rotates the refresh token. A previous refresh token cannot be reused.
+- Device sessions have a maximum lifetime of 90 days. Re-pair the device after expiry.
+- Disconnecting from Settings revokes the remote session before deleting local credentials. If the phone is offline or revocation cannot be confirmed, credentials are retained so revocation can be retried; the user can still switch to Local only mode.
+- The previous static operator-issued JWT script has been retired. Use one-time device pairing.
+
+## Privacy and routing
+
+- Cloud AI is off by default.
+- Automatic mode prefers local inference and only uses cloud after explicit opt-in when local inference is unavailable or fails.
+- Local only mode never makes an inference request to the cloud.
+- Cloud only mode also requires explicit opt-in.
+- The Android client sends only the current task request over HTTPS. It never sends local task history, notes, credentials, screen contents or notifications.
+- Every cloud-generated plan passes through the same on-device parser and per-step approval boundary as a local plan.
 
 ## Before public launch
 
-This endpoint is a controlled beta foundation, not a complete commercial account platform. Before public access, add token issuance/refresh through authenticated accounts, subscription entitlement checks, abuse monitoring, provider cost limits, and a privacy policy. The current operator-issued tokens and per-device request limit are beta controls, not a replacement for a full account system. Do not open general access until these controls are deployed.
+This is controlled beta device enrollment, not a complete consumer account platform. Add authenticated account login, user-facing device management, subscription entitlements, support and incident response, privacy policy, abuse monitoring, and provider-cost limits before opening general or paid access. Also validate the deployed Vercel endpoints and sandbox/provider behavior before enabling production cloud use.

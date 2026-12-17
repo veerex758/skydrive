@@ -42,18 +42,32 @@ class TaskPlanner(
                     val localFailure = localResult.exceptionOrNull()
                     when (AiRoutingPolicy.fallbackRoute(preferences, cloudAvailable)) {
                         AiRoute.CLOUD -> cloudPlanner.createPlan(cleanRequest).recoverCatching { cloudFailure ->
-                            throw IllegalStateException(
-                                "Local AI failed and cloud fallback also failed: " +
-                                    (cloudFailure.message ?: "Cloud request failed."),
-                                localFailure
-                            )
+                            lightweightPlanner.createPlan(cleanRequest).getOrElse { lightweightFailure ->
+                                throw IllegalStateException(
+                                    "Local AI and cloud AI failed. The lightweight local fallback could not prepare this request: " +
+                                        (lightweightFailure.message ?: "Unsupported request."),
+                                    cloudFailure
+                                ).also { error -> localFailure?.let(error::addSuppressed) }
+                            }
                         }
                         else -> lightweightPlanner.createPlan(cleanRequest)
                     }
                 }
             }
 
-            AiRoute.CLOUD -> cloudPlanner.createPlan(cleanRequest)
+            AiRoute.CLOUD -> cloudPlanner.createPlan(cleanRequest).recoverCatching { cloudFailure ->
+                if (preferences.mode == AiRoutingMode.AUTOMATIC) {
+                    lightweightPlanner.createPlan(cleanRequest).getOrElse { lightweightFailure ->
+                        throw IllegalStateException(
+                            "Cloud AI is unavailable and the lightweight local fallback could not prepare this request: " +
+                                (lightweightFailure.message ?: "Unsupported request."),
+                            cloudFailure
+                        )
+                    }
+                } else {
+                    throw cloudFailure
+                }
+            }
 
             AiRoute.UNAVAILABLE -> if (preferences.mode != AiRoutingMode.CLOUD_ONLY) {
                 lightweightPlanner.createPlan(cleanRequest)
@@ -110,7 +124,7 @@ class TaskPlanner(
             "Load the verified local model to use Local only mode."
         AiRoutingMode.CLOUD_ONLY -> when {
             !preferences.allowCloudAi -> "Enable cloud AI in Settings before selecting Cloud only mode."
-            !cloudConfigured -> "Cloud AI is not configured. Connect your SpaceDrive cloud access token first."
+            !cloudConfigured -> "Cloud AI is not configured. Pair this device with a one-time SpaceDrive code first."
             !cloudAvailable -> "Cloud AI needs a validated internet connection."
             else -> "Cloud AI is unavailable."
         }

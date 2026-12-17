@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { redisCommand } from "../../lib/auth.js";
 
 const MAX_REQUEST_CHARS = 4_000;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -25,6 +26,8 @@ type AccessClaims = {
   exp?: unknown;
   iat?: unknown;
   scope?: unknown;
+  sid?: unknown;
+  device_id?: unknown;
 };
 
 function decodeBase64Url(value: string): Buffer {
@@ -53,6 +56,9 @@ function verifyAccessToken(token: string, secret: string): AccessClaims | null {
     if (typeof claims.iat !== "number" || claims.iat > now + 60) return null;
     if (claims.exp - claims.iat > 31 * 24 * 60 * 60) return null;
     if (typeof claims.scope !== "string" || !claims.scope.split(" ").includes("plan:create")) return null;
+    if (typeof claims.sid !== "string" || !/^[0-9a-f-]{36}$/i.test(claims.sid)) return null;
+    if (typeof claims.device_id !== "string" || claims.device_id.length < 1 || claims.device_id.length > 80) return null;
+    if (claims.exp - claims.iat > 20 * 60) return null;
     return claims;
   } catch {
     return null;
@@ -138,6 +144,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const claims = verifyAccessToken(match[1], tokenSecret);
   if (!claims) return error(res, 401, "invalid_token", "The SpaceDrive cloud access token is invalid or expired.");
 
+  try {
+    const sessionValue = await redisCommand(
+      { jwtSecret: tokenSecret, redisUrl, redisToken },
+      ["GET", "spacedrive:auth:session:" + (claims.sid as string)]
+    );
+    if (typeof sessionValue !== "string" || !sessionValue) {
+      return error(res, 401, "session_revoked", "This SpaceDrive device session is no longer active.");
+    }
+    const session = JSON.parse(sessionValue) as {
+      sub?: unknown;
+      deviceId?: unknown;
+      expiresAt?: unknown;
+    };
+    if (
+      session.sub !== claims.sub ||
+      session.deviceId !== claims.device_id ||
+      typeof session.expiresAt !== "number" ||
+      session.expiresAt <= Date.now()
+    ) {
+      return error(res, 401, "session_revoked", "This SpaceDrive device session is no longer active.");
+    }
+  } catch {
+    return error(res, 503, "auth_storage_unavailable", "SpaceDrive could not verify this device session.");
+  }
+
   const rawBody = typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
   if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_BYTES) {
     return error(res, 413, "request_too_large", "The task request is too large.");
@@ -156,7 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const limit = await enforceHourlyRateLimit(claims.sub as string, redisUrl, redisToken);
+    const limit = await enforceHourlyRateLimit(claims.sid as string, redisUrl, redisToken);
     if (limit === "limited") {
       res.setHeader("Retry-After", String(RATE_LIMIT_WINDOW_SECONDS));
       return error(res, 429, "rate_limited", "This device has reached its hourly cloud AI request limit.");

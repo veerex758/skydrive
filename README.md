@@ -19,8 +19,8 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Local prompt planner with a strict capability allowlist and bounded JSON plan parser
 - Automatic routing policy: local model first; cloud fallback only after explicit user opt-in and only when configured
 - Local only, Automatic and Cloud only routing preferences persisted in encrypted settings
-- Optional Vercel cloud planning gateway with short-lived signed access tokens, server-side provider credentials and per-device rate limiting
-- Cloud access tokens encrypted at rest with Android Keystore; provider API credentials are never packaged in the Android APK
+- Optional Vercel cloud planning gateway with one-time device pairing, short-lived access JWTs, rotating refresh sessions, remote revocation, server-side provider credentials and per-session rate limiting
+- Device access and rotating refresh credentials encrypted at rest with Android Keystore; provider API credentials and JWT signing secrets are never packaged in the Android APK
 - Strict on-device PlanParser validation remains mandatory for both local and cloud model output
 - Per-step approval UI showing operation-specific details and plan revision hash binding
 - Supported Android handoffs: open Settings, dialer preparation, HTTPS links, allowlisted app launching, email drafts, calendar event drafts, Clock alarm handoffs and Maps searches
@@ -42,13 +42,13 @@ On devices that fail the full-model preflight, SpaceDrive still provides a deter
 
 Use JDK 21, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0. LiteRT-LM publishes Java 21 class files, so the build must run on JDK 21; the app's own Java/Kotlin bytecode target remains JVM 17 for Android compatibility.
 
-The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app/api/v1/plan` by default. Override it with the Gradle property `-PSPACEDRIVE_CLOUD_AI_URL=...`, the `SPACEDRIVE_CLOUD_AI_URL` build environment variable, or the GitHub Actions repository variable of the same name. This URL is public configuration, not a secret. Cloud AI remains disabled until the user opts in and enters a valid issued device token. GitHub Actions runs cloud type-checking, unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only; the debug APK is signed with the CI debug key and is installable for device testing.
+The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app/api/v1/plan` by default. Override it with the Gradle property `-PSPACEDRIVE_CLOUD_AI_URL=...`, the `SPACEDRIVE_CLOUD_AI_URL` build environment variable, or the GitHub Actions repository variable of the same name. This URL is public configuration, not a secret. Cloud AI remains disabled until the user opts in and pairs the device with a one-time code. Access credentials rotate automatically and can be remotely revoked. GitHub Actions runs cloud type-checking, unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only; the debug APK is signed with the CI debug key and is installable for device testing.
 
 ## Cloud gateway
 
 The optional Vercel gateway lives in `cloud/`. Set the Vercel project's root directory to `cloud` and configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway requires an HTTPS provider endpoint, server-side provider key, signed access-token secret and Upstash Redis REST credentials for fail-closed per-device rate limiting.
 
-Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; it does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-issued beta tokens and rate limits are not a complete commercial account, subscription or billing system.
+Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; it does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-generated one-time pairing codes and beta rate limits are not a complete commercial account, subscription or billing system.
 
 ## Release signing
 
@@ -63,4 +63,4 @@ For GitHub Actions, store the keystore as SPACEDRIVE_KEYSTORE_BASE64 and the rem
 
 ## Safety and privacy
 
-Task text, plans, notes, saved preferences and cloud access tokens are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the current task text may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. The app requests only internet and network-state permissions; it does not request contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions.
+Task text, plans, notes, saved preferences and device access/refresh credentials are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the current task text may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. The app requests only internet and network-state permissions; it does not request contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions.

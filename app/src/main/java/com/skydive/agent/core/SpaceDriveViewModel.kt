@@ -1,6 +1,7 @@
 package com.skydive.agent.core
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.skydive.agent.BuildConfig
@@ -26,7 +27,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+private data class StoredCloudSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtMs: Long,
+    val deviceId: String
+)
 
 data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
@@ -39,6 +49,7 @@ data class SpaceDriveUiState(
     val cloudAiEnabled: Boolean = false,
     val cloudEndpointConfigured: Boolean = false,
     val cloudTokenSaved: Boolean = false,
+    val cloudConnecting: Boolean = false,
     val cloudConfigured: Boolean = false,
     val cloudStatus: String = "Cloud AI is not configured in this build.",
     val downloadId: Long? = null,
@@ -62,9 +73,15 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
-    private val cloudPlanner = CloudTaskPlanner(application, BuildConfig.SPACEDRIVE_CLOUD_AI_URL) {
-        repository.loadSetting("cloud_access_token")
-    }
+    private val cloudAuthClient = CloudAuthClient(BuildConfig.SPACEDRIVE_CLOUD_AI_URL)
+    private val cloudPlanner = CloudTaskPlanner(
+        application,
+        BuildConfig.SPACEDRIVE_CLOUD_AI_URL,
+        hasCredentialsProvider = {
+            loadStoredCloudSession() != null
+        },
+        accessTokenProvider = { validCloudAccessToken() }
+    )
     private val planner = TaskPlanner(localModel, cloudPlanner)
     private val executor = ApprovedActionExecutor(application, database.noteDao(), vault)
 
@@ -75,6 +92,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var downloadMonitor: Job? = null
     private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
     private val stepExecutionMutex = Mutex()
+    private val cloudCredentialMutex = Mutex()
 
     init {
         refreshDeviceProfile()
@@ -97,7 +115,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             val cloudSettings = withContext(Dispatchers.IO) {
-                val tokenSaved = !repository.loadSetting("cloud_access_token").isNullOrBlank()
+                val tokenSaved = migrateOrLoadCloudSession()
                 val mode = runCatching {
                     AiRoutingMode.valueOf(repository.loadSetting("ai_routing_mode") ?: AiRoutingMode.AUTOMATIC.name)
                 }.getOrDefault(AiRoutingMode.AUTOMATIC)
@@ -116,8 +134,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     cloudConfigured = connected,
                     cloudStatus = when {
                         !endpointConfigured -> "Cloud endpoint is not configured in this build."
-                        !cloudSettings.first -> "Add a SpaceDrive cloud access token to connect."
-                        else -> "Cloud endpoint and access token are saved. The server validates the token on each request."
+                        !cloudSettings.first -> "Connect this phone with a one-time SpaceDrive pairing code."
+                        else -> "This phone is paired. Short-lived access credentials rotate automatically and stay encrypted on this device."
                     }
                 )
             }
@@ -550,7 +568,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         val current = _uiState.value
         if (enabled && !current.cloudConfigured) {
             _uiState.update {
-                it.copy(cloudAiEnabled = false, cloudStatus = "Cloud AI needs a configured HTTPS endpoint and a saved access token.")
+                it.copy(cloudAiEnabled = false, cloudStatus = "Cloud AI needs a configured HTTPS endpoint and a paired device session.")
             }
             return
         }
@@ -560,41 +578,210 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun saveCloudAccessToken(token: String) {
-        val clean = token.trim()
-        if (clean.length !in 20..4096) {
-            _uiState.update { it.copy(cloudStatus = "The cloud access token must be between 20 and 4,096 characters.") }
+    fun connectCloudDevice(pairingCode: String) {
+        if (_uiState.value.cloudConnecting) return
+        val code = pairingCode.trim()
+        if (code.length !in 32..64) {
+            _uiState.update { it.copy(cloudStatus = "Enter the one-time pairing code generated for this device.") }
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.saveSetting("cloud_access_token", clean)
-            val endpointConfigured = BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isNotBlank()
+        if (BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isBlank()) {
+            _uiState.update { it.copy(cloudStatus = "This build does not have a SpaceDrive cloud endpoint configured.") }
+            return
+        }
+
+        viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    cloudEndpointConfigured = endpointConfigured,
-                    cloudTokenSaved = true,
-                    cloudConfigured = endpointConfigured,
-                    cloudAiEnabled = it.cloudAiEnabled && endpointConfigured,
-                    cloudStatus = if (endpointConfigured)
-                        "Cloud access token saved encrypted on this device. Enable cloud AI to use it."
-                    else "Token saved encrypted, but this app build has no cloud endpoint configured yet."
+                it.copy(cloudConnecting = true, cloudStatus = "Pairing this phone securely…")
+            }
+            try {
+                val deviceId = withContext(Dispatchers.IO) {
+                    repository.loadSetting("cloud_device_id")?.takeIf { it.isNotBlank() }
+                        ?: UUID.randomUUID().toString().also {
+                            repository.saveSetting("cloud_device_id", it)
+                        }
+                }
+                val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .take(80)
+                    .ifBlank { "Android device" }
+
+                cloudAuthClient.enroll(code, deviceId, deviceName).fold(
+                    onSuccess = { credentials ->
+                        withContext(Dispatchers.IO) {
+                            saveStoredCloudSession(credentials)
+                            repository.saveSetting("cloud_device_id", credentials.deviceId)
+                            repository.saveSetting("cloud_ai_enabled", "false")
+                        }
+                        _uiState.update {
+                            it.copy(
+                                cloudConnecting = false,
+                                cloudTokenSaved = true,
+                                cloudConfigured = true,
+                                cloudAiEnabled = false,
+                                cloudStatus = "This phone is securely paired. Cloud AI remains off until you enable it."
+                            )
+                        }
+                    },
+                    onFailure = { failure ->
+                        _uiState.update {
+                            it.copy(
+                                cloudConnecting = false,
+                                cloudStatus = failure.message ?: "SpaceDrive could not pair this device."
+                            )
+                        }
+                    }
                 )
+            } catch (failure: Exception) {
+                _uiState.update {
+                    it.copy(
+                        cloudConnecting = false,
+                        cloudStatus = failure.message ?: "SpaceDrive could not pair this device."
+                    )
+                }
             }
         }
     }
 
-    fun removeCloudAccessToken() {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.saveSetting("cloud_access_token", "")
+    private suspend fun loadStoredCloudSession(): StoredCloudSession? {
+        val raw = repository.loadSetting("cloud_session_v1")?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching {
+            val json = JSONObject(raw)
+            val access = json.optString("access_token")
+            val refresh = json.optString("refresh_token")
+            val expiresAt = json.optLong("expires_at_ms", 0L)
+            val deviceId = json.optString("device_id")
+            require(refresh.startsWith("sd1.") && refresh.length in 40..256)
+            StoredCloudSession(access, refresh, expiresAt, deviceId)
+        }.getOrNull()
+    }
+
+    private suspend fun saveStoredCloudSession(credentials: CloudCredentials) {
+        val encoded = JSONObject()
+            .put("access_token", credentials.accessToken)
+            .put("refresh_token", credentials.refreshToken)
+            .put("expires_at_ms", credentials.expiresAtMs)
+            .put("device_id", credentials.deviceId)
+            .toString()
+        repository.saveSetting("cloud_session_v1", encoded)
+    }
+
+    private suspend fun clearStoredCloudSession() {
+        repository.saveSetting("cloud_session_v1", "")
+        // Clear credentials written by the previous manually-issued-token beta flow.
+        repository.saveSetting("cloud_access_token", "")
+        repository.saveSetting("cloud_refresh_token", "")
+        repository.saveSetting("cloud_access_expires_at_ms", "0")
+        repository.saveSetting("cloud_ai_enabled", "false")
+    }
+
+    private suspend fun migrateOrLoadCloudSession(): Boolean {
+        val current = loadStoredCloudSession()
+        if (current != null) {
+            clearLegacyCloudCredentialRows()
+            return true
+        }
+
+        val legacyRefresh = repository.loadSetting("cloud_refresh_token").orEmpty()
+        val legacyAccess = repository.loadSetting("cloud_access_token").orEmpty()
+        if (legacyRefresh.startsWith("sd1.") && legacyAccess.isNotBlank()) {
+            val migrated = CloudCredentials(
+                accessToken = legacyAccess,
+                refreshToken = legacyRefresh,
+                expiresAtMs = repository.loadSetting("cloud_access_expires_at_ms")?.toLongOrNull() ?: 0L,
+                deviceId = repository.loadSetting("cloud_device_id").orEmpty()
+            )
+            saveStoredCloudSession(migrated)
+            clearLegacyCloudCredentialRows()
+            return true
+        }
+
+        // A legacy static JWT has no revocable server session and is no longer accepted.
+        if (legacyAccess.isNotBlank() || legacyRefresh.isNotBlank()) {
+            clearLegacyCloudCredentialRows()
             repository.saveSetting("cloud_ai_enabled", "false")
+        }
+        return false
+    }
+
+    private suspend fun clearLegacyCloudCredentialRows() {
+        repository.saveSetting("cloud_access_token", "")
+        repository.saveSetting("cloud_refresh_token", "")
+        repository.saveSetting("cloud_access_expires_at_ms", "0")
+    }
+
+    private suspend fun validCloudAccessToken(): String? {
+        return cloudCredentialMutex.withLock {
+            val saved = loadStoredCloudSession() ?: return@withLock null
+            if (saved.accessToken.isNotBlank() &&
+                saved.expiresAtMs > System.currentTimeMillis() + 60_000L
+            ) {
+                return@withLock saved.accessToken
+            }
+
+            val credentials = cloudAuthClient.refresh(saved.refreshToken).getOrElse { failure ->
+                val message = failure.message.orEmpty()
+                val sessionRejected = message.contains("expired or revoked", ignoreCase = true) ||
+                    message.contains("refresh token", ignoreCase = true) ||
+                    message.contains("session is invalid", ignoreCase = true)
+                if (sessionRejected) {
+                    clearStoredCloudSession()
+                    _uiState.update {
+                        it.copy(
+                            cloudTokenSaved = false,
+                            cloudConfigured = false,
+                            cloudAiEnabled = false,
+                            cloudStatus = "This device session expired or was revoked. Pair this phone again to reconnect. Local AI is still available."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            cloudStatus = failure.message
+                                ?: "Cloud credentials could not be refreshed. Local AI remains available."
+                        )
+                    }
+                }
+                throw failure
+            }
+            saveStoredCloudSession(credentials)
+            credentials.accessToken
+        }
+    }
+
+    fun removeCloudAccessToken() {
+        if (_uiState.value.cloudConnecting) return
+        viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    cloudTokenSaved = false,
-                    cloudConfigured = false,
-                    cloudAiEnabled = false,
-                    cloudStatus = if (it.cloudEndpointConfigured)
-                        "Cloud access token removed from this device."
-                    else "Cloud endpoint is not configured in this build."
+                it.copy(cloudConnecting = true, cloudStatus = "Revoking this phone's cloud session…")
+            }
+            cloudCredentialMutex.withLock {
+                val refreshToken = loadStoredCloudSession()?.refreshToken.orEmpty()
+                cloudAuthClient.revoke(refreshToken).fold(
+                    onSuccess = {
+                        clearStoredCloudSession()
+                        _uiState.update {
+                            it.copy(
+                                cloudConnecting = false,
+                                cloudTokenSaved = false,
+                                cloudConfigured = false,
+                                cloudAiEnabled = false,
+                                cloudStatus = "This phone's cloud session was revoked and its credentials were removed."
+                            )
+                        }
+                    },
+                    onFailure = { failure ->
+                        _uiState.update {
+                            it.copy(
+                                cloudConnecting = false,
+                                cloudStatus = (failure.message
+                                    ?: "Remote revocation could not be confirmed.") +
+                                    " Your saved credentials were kept so you can retry; local-only mode remains available."
+                            )
+                        }
+                    }
                 )
             }
         }

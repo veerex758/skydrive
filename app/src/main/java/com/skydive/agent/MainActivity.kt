@@ -174,8 +174,8 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onThemeChange = viewModel::setDarkTheme,
                 onAiRoutingModeChange = viewModel::setAiRoutingMode,
                 onCloudAiEnabledChange = viewModel::setCloudAiEnabled,
-                onSaveCloudToken = viewModel::saveCloudAccessToken,
-                onRemoveCloudToken = viewModel::removeCloudAccessToken,
+                onConnectCloud = viewModel::connectCloudDevice,
+                onDisconnectCloud = viewModel::removeCloudAccessToken,
                 onClearHistory = viewModel::clearHistory
             )
         }
@@ -700,14 +700,14 @@ private fun SettingsScreen(
     onThemeChange: (Boolean) -> Unit,
     onAiRoutingModeChange: (AiRoutingMode) -> Unit,
     onCloudAiEnabledChange: (Boolean) -> Unit,
-    onSaveCloudToken: (String) -> Unit,
-    onRemoveCloudToken: () -> Unit,
+    onConnectCloud: (String) -> Unit,
+    onDisconnectCloud: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     var showPermissions by remember { mutableStateOf(false) }
-    var cloudToken by rememberSaveable { mutableStateOf("") }
+    var pairingCode by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -792,30 +792,47 @@ private fun SettingsScreen(
                     color = if (state.cloudConfigured) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = cloudToken,
-                    onValueChange = { cloudToken = it.take(4096) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("SpaceDrive cloud access token") },
-                    placeholder = { Text("Paste your issued access token") },
-                    visualTransformation = PasswordVisualTransformation()
-                )
-                Button(
-                    onClick = {
-                        onSaveCloudToken(cloudToken)
-                        cloudToken = ""
-                    },
-                    enabled = cloudToken.trim().length in 20..4096,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Save token securely") }
                 if (state.cloudTokenSaved) {
-                    TextButton(onClick = onRemoveCloudToken, modifier = Modifier.fillMaxWidth()) {
-                        Text("Remove saved cloud token")
+                    Text(
+                        "This phone is paired. Access tokens expire quickly and refresh credentials rotate automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onDisconnectCloud,
+                        enabled = !state.cloudConnecting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (state.cloudConnecting) "Revoking session…" else "Disconnect and revoke this device")
+                    }
+                } else {
+                    Text(
+                        "Connect this phone using a one-time pairing code generated from your trusted setup terminal. The code can be used once and expires after 15 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pairingCode,
+                        onValueChange = { pairingCode = it.take(128) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("One-time device pairing code") },
+                        placeholder = { Text("Paste your pairing code") },
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    Button(
+                        onClick = {
+                            onConnectCloud(pairingCode)
+                            pairingCode = ""
+                        },
+                        enabled = pairingCode.trim().length in 32..64 && !state.cloudConnecting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (state.cloudConnecting) "Pairing device…" else "Connect this device securely")
                     }
                 }
                 Text(
-                    "Tokens are encrypted with Android Keystore. SpaceDrive does not send private notes, saved task history, screen contents or credentials to this endpoint.",
+                    "Device credentials are encrypted with Android Keystore. Task text is sent only when cloud routing is enabled and selected; private notes, task history, screen contents and credentials are never sent.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -840,7 +857,7 @@ private fun SettingsScreen(
         )
         InfoRow(
             "App data",
-            "Task requests, plans, notes, settings and cloud access tokens are encrypted with AES-GCM using Android Keystore."
+            "Task requests, plans, notes, settings and device credentials are encrypted with AES-GCM using Android Keystore."
         )
         OutlinedButton(onClick = { showPermissions = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Review permissions")
@@ -859,7 +876,7 @@ private fun SettingsScreen(
             Text("Clear task and note history")
         }
         Text(
-            "Version 0.3.0 · SpaceDrive for Android",
+            "Version 0.4.0 · SpaceDrive for Android",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

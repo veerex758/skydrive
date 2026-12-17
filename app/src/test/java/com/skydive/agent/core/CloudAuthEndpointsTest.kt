@@ -1,0 +1,61 @@
+package com.skydive.agent.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class CloudAuthEndpointsTest {
+    @Test
+    fun authRoutesReuseTheValidatedCloudOrigin() {
+        assertEquals(
+            "https://api.example.test:8443/api/v1/auth/enroll",
+            CloudAuthEndpoints.forPlanEndpoint(
+                "https://api.example.test:8443/api/v1/plan",
+                "enroll"
+            )
+        )
+        assertEquals(
+            "https://api.example.test/api/v1/auth/refresh",
+            CloudAuthEndpoints.forPlanEndpoint(
+                "https://api.example.test/api/v1/plan",
+                "refresh"
+            )
+        )
+    }
+
+    @Test
+    fun rejectsNonHttpsEndpoints() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.forPlanEndpoint(
+                "http://api.example.test/api/v1/plan",
+                "enroll"
+            )
+        }
+    }
+
+    @Test
+    fun rejectsEndpointsWithQueryOrDifferentPath() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.forPlanEndpoint(
+                "https://api.example.test/api/v1/plan?key=value",
+                "enroll"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.forPlanEndpoint(
+                "https://api.example.test/another/path",
+                "enroll"
+            )
+        }
+    }
+
+    @Test
+    fun rejectsUnknownAuthRoute() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.forPlanEndpoint(
+                "https://api.example.test/api/v1/plan",
+                "delete-everything"
+            )
+        }
+    }
+}
