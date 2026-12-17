@@ -1,4 +1,4 @@
-package com.skydrive.agent
+package com.skydive.agent
 
 import android.Manifest
 import android.content.Intent

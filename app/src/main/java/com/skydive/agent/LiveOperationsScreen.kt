@@ -1,4 +1,4 @@
-package com.skydrive.agent
+package com.skydive.agent
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,9 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.skydrive.agent.core.TaskRecord
-import com.skydrive.agent.operations.BackgroundOperations
-import com.skydrive.agent.operations.DeviceDiagnosticsWorker
+import com.skydive.agent.core.TaskRecord
+import com.skydive.agent.operations.BackgroundOperations
+import com.skydive.agent.operations.DeviceDiagnosticsWorker
 
 @Composable
 fun LiveOperationsScreen(
