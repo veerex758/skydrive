@@ -8,6 +8,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,12 +18,21 @@ import java.util.Locale
 import java.util.UUID
 
 @Composable
-fun OfflineSpeechButton(text: String) {
+fun OfflineSpeechButton(text: String, emergencyStopActive: Boolean = false) {
     val context = LocalContext.current
     var engine by remember { mutableStateOf<TextToSpeech?>(null) }
     var status by remember { mutableStateOf("Speech is stopped.") }
     var speaking by remember { mutableStateOf(false) }
     var initializing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(emergencyStopActive) {
+        if (emergencyStopActive) {
+            engine?.stop()
+            speaking = false
+            initializing = false
+            status = "Speech stopped by the emergency safety control."
+        }
+    }
 
     DisposableEffect(engine) {
         onDispose {
@@ -109,7 +119,7 @@ fun OfflineSpeechButton(text: String) {
                 engine = nextEngine
             }
         },
-        enabled = !text.isBlank()
+        enabled = !text.isBlank() && !emergencyStopActive
     ) {
         Text(when {
             speaking -> "Stop speech"

@@ -124,6 +124,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     private var planningJob: Job? = null
     private var downloadMonitor: Job? = null
+    private var modelOperationJob: Job? = null
     private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
     private val activeExecutionJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var emergencyStopLatched = false
@@ -272,7 +273,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun importModel(uri: Uri) {
         if (blockIfStopped() || _uiState.value.modelBusy || _uiState.value.modelInstalled) return
-        viewModelScope.launch {
+        modelOperationJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(modelBusy = true, modelStatus = "Importing existing model and verifying SHA-256…", planningError = null)
             }
@@ -398,7 +399,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     fun loadModel() {
         if (blockIfStopped() || _uiState.value.modelBusy || _uiState.value.modelLoaded) return
-        viewModelScope.launch {
+        modelOperationJob = viewModelScope.launch {
             _uiState.update { it.copy(modelBusy = true, modelStatus = "Checking device resources…") }
             val profile = withContext(Dispatchers.IO) {
                 DeviceProfiler.inspect(getApplication())
@@ -436,6 +437,12 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val loadResult = localModel.load(modelFile.getOrThrow(), selectedContext)
             loadResult.fold(
                 onSuccess = { elapsed ->
+                    if (blockIfStopped()) {
+                        localModel.unload()
+                        _uiState.update { it.copy(modelBusy = false, modelLoaded = false,
+                            modelStatus = "Model load was stopped before becoming available.") }
+                        return@fold
+                    }
                     _uiState.update {
                         it.copy(
                             modelBusy = false,
@@ -521,8 +528,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun runBenchmark() {
-        if (!localModel.isLoaded || _uiState.value.modelBusy) return
-        viewModelScope.launch {
+        if (blockIfStopped() || !localModel.isLoaded || _uiState.value.modelBusy) return
+        modelOperationJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(modelBusy = true, modelStatus = "Running three local benchmark prompts…", benchmarkReport = null)
             }
@@ -649,6 +656,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         planningJob?.cancel(CancellationException("Emergency stop activated."))
+        modelOperationJob?.cancel(CancellationException("Emergency stop activated."))
         localModel.cancelCurrentGeneration()
         activeExecutionJobs.values.toList().forEach {
             it.cancel(CancellationException("Emergency stop activated."))
@@ -667,9 +675,18 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 }.getOrDefault(false)
                 val databaseSaved = runCatching {
                     repository.saveSetting("emergency_stop_active", "true")
+                    repository.saveSetting("cloud_ai_enabled", "false")
+                    repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
                 }.isSuccess
                 downloadId?.let { runCatching { downloads.cancelDownload(it) } }
-                preferenceSaved || databaseSaved
+                val modelReleased = runCatching { localModel.unload() }.isSuccess
+                if (modelReleased) {
+                    _uiState.update {
+                        it.copy(modelLoaded = false, modelBusy = false,
+                            modelStatus = "Emergency stop released the local model from memory.")
+                    }
+                }
+                preferenceSaved && databaseSaved
             }
             _uiState.update {
                 it.copy(

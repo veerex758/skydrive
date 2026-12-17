@@ -16,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +29,8 @@ import java.util.Locale
 @Composable
 fun VoiceInputButton(
     onTranscript: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val context = LocalContext.current
     var status by remember { mutableStateOf("Voice input is idle.") }
@@ -102,6 +104,16 @@ fun VoiceInputButton(
         else status = "Microphone permission was not granted. Voice input remains off."
     }
 
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            activeRecognizer?.cancel()
+            activeRecognizer?.destroy()
+            activeRecognizer = null
+            listening = false
+            status = "Voice input stopped by the emergency safety control."
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             activeRecognizer?.cancel()
@@ -132,7 +144,8 @@ fun VoiceInputButton(
                     status = "On-device speech recognition is not available. No online speech fallback is used."
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled
         ) {
             Text(if (listening) "Stop voice input" else "Speak a request")
         }

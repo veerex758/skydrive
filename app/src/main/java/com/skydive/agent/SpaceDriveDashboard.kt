@@ -162,7 +162,8 @@ fun SpaceDriveDashboard(
                 )
                 VoiceInputButton(
                     onTranscript = { request = it },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.safetyReady && !state.emergencyStopActive
                 )
                 Text(
                     "Voice transcription stays on this device when supported. Review the text before creating a plan.",
@@ -171,7 +172,8 @@ fun SpaceDriveDashboard(
                 )
                 Button(
                     onClick = { onPlan(request.trim()); request = "" },
-                    enabled = request.isNotBlank() && !state.planning && canPlan,
+                    enabled = request.isNotBlank() && !state.planning && canPlan &&
+                        state.safetyReady && !state.emergencyStopActive,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (state.planning) "Preparing your plan…" else "✦  Create task plan")
