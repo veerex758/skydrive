@@ -174,6 +174,9 @@ class ModelDownloadManager(context: Context) {
                 }
 
                 // The verified staging file is in the same private directory, so rename is atomic.
+                if (destination.exists()) {
+                    check(destination.delete()) { "An older model file could not be replaced." }
+                }
                 check(staging.renameTo(destination)) {
                     "The verified model could not be moved into SpaceDrive private storage."
                 }
