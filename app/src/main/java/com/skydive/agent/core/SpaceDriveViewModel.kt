@@ -48,6 +48,7 @@ data class SpaceDriveUiState(
     val modelStatus: String = "Local model not installed",
     val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTOMATIC,
     val cloudAiEnabled: Boolean = false,
+    val cloudAiConsentExpiresAtMs: Long = 0L,
     val cloudEndpointConfigured: Boolean = false,
     val cloudTokenSaved: Boolean = false,
     val cloudConnecting: Boolean = false,
@@ -72,6 +73,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         database.taskDao(),
         database.noteDao(),
         database.secureSettingDao(),
+        database.auditDao(),
+        database,
         vault
     )
     private val downloads = ModelDownloadManager(application)
@@ -122,16 +125,27 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 val mode = runCatching {
                     AiRoutingMode.valueOf(repository.loadSetting("ai_routing_mode") ?: AiRoutingMode.AUTOMATIC.name)
                 }.getOrDefault(AiRoutingMode.AUTOMATIC)
-                val enabled = repository.loadSetting("cloud_ai_enabled") == "true"
-                Triple(tokenSaved, mode, enabled)
+                val enabledWasSaved = repository.loadSetting("cloud_ai_enabled") == "true"
+                val consentExpiresAt = repository.loadSetting("cloud_ai_consent_expires_at_ms")
+                    ?.toLongOrNull() ?: 0L
+                val enabled = CloudConsentPolicy.isGranted(
+                    enabled = enabledWasSaved,
+                    expiresAtMs = consentExpiresAt,
+                    nowMs = System.currentTimeMillis()
+                )
+                if (enabledWasSaved && !enabled) {
+                    repository.saveSetting("cloud_ai_enabled", "false")
+                    repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
+                }
+                Triple(tokenSaved, mode, Pair(enabled, consentExpiresAt))
             }
             val endpointConfigured = BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isNotBlank()
             val connected = endpointConfigured && cloudSettings.first
-            val enabled = cloudSettings.third && connected
             _uiState.update {
                 it.copy(
                     aiRoutingMode = cloudSettings.second,
-                    cloudAiEnabled = enabled,
+                    cloudAiEnabled = cloudSettings.third.first && connected,
+                    cloudAiConsentExpiresAtMs = cloudSettings.third.second,
                     cloudEndpointConfigured = endpointConfigured,
                     cloudTokenSaved = cloudSettings.first,
                     cloudConfigured = connected,
@@ -538,9 +552,27 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         planningJob = viewModelScope.launch {
             _uiState.update { it.copy(planning = true, planningError = null) }
             val routingState = _uiState.value
+            val cloudConsentValid = CloudConsentPolicy.isGranted(
+                enabled = routingState.cloudAiEnabled && routingState.cloudConfigured,
+                expiresAtMs = routingState.cloudAiConsentExpiresAtMs,
+                nowMs = System.currentTimeMillis()
+            )
+            if (routingState.cloudAiEnabled && !cloudConsentValid) {
+                _uiState.update {
+                    it.copy(
+                        cloudAiEnabled = false,
+                        cloudAiConsentExpiresAtMs = 0L,
+                        cloudStatus = "Cloud AI permission expired. Enable it again to renew consent."
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    repository.saveSetting("cloud_ai_enabled", "false")
+                    repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
+                }
+            }
             val preferences = AiRoutingPreferences(
                 mode = routingState.aiRoutingMode,
-                allowCloudAi = routingState.cloudAiEnabled && routingState.cloudConfigured
+                allowCloudAi = cloudConsentValid
             )
             val result = planner.createPlan(request, preferences)
             result.fold(
@@ -646,9 +678,19 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
-        _uiState.update { it.copy(cloudAiEnabled = enabled) }
+        val consentExpiry = CloudConsentPolicy.expiryFor(
+            enabled = enabled,
+            nowMs = System.currentTimeMillis()
+        )
+        _uiState.update {
+            it.copy(
+                cloudAiEnabled = enabled,
+                cloudAiConsentExpiresAtMs = consentExpiry
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveSetting("cloud_ai_enabled", enabled.toString())
+            repository.saveSetting("cloud_ai_consent_expires_at_ms", consentExpiry.toString())
         }
     }
 

@@ -52,8 +52,9 @@ jobs:
       - name: Type-check cloud gateway
         working-directory: cloud
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run typecheck
+          npm run contract:check
 
       - name: Restore protected release upload key
         if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}

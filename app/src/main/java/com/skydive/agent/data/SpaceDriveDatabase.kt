@@ -5,11 +5,14 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.Index
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "task_records")
@@ -39,6 +42,30 @@ data class SecureSettingEntity(
     val updatedAt: Long
 )
 
+@Entity(
+    tableName = "audit_events",
+    indices = [Index(value = ["createdAt"])]
+)
+data class AuditEventEntity(
+    @PrimaryKey val id: String,
+    val taskId: String?,
+    val eventType: String,
+    val encryptedDetails: String,
+    val createdAt: Long
+)
+
+@Dao
+interface AuditDao {
+    @Insert
+    suspend fun insert(event: AuditEventEntity)
+
+    @Query("SELECT * FROM audit_events ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<AuditEventEntity>>
+
+    @Query("DELETE FROM audit_events")
+    suspend fun deleteAll()
+}
+
 @Dao
 interface TaskDao {
     @Query("SELECT * FROM task_records ORDER BY updatedAt DESC")
@@ -58,7 +85,7 @@ interface TaskDao {
 
     // Never replay a step after process death: an approved or running task becomes uncertain.
     @Query("UPDATE task_records SET state = 'UNCERTAIN', updatedAt = :now WHERE state IN ('RUNNING', 'APPROVED')")
-    suspend fun markInterruptedAsUncertain(now: Long)
+    suspend fun markInterruptedAsUncertain(now: Long): Int
 }
 
 @Dao
@@ -83,16 +110,41 @@ interface SecureSettingDao {
 }
 
 @Database(
-    entities = [TaskEntity::class, NoteEntity::class, SecureSettingEntity::class],
-    version = 1,
+    entities = [
+        TaskEntity::class,
+        NoteEntity::class,
+        SecureSettingEntity::class,
+        AuditEventEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class SpaceDriveDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun noteDao(): NoteDao
     abstract fun secureSettingDao(): SecureSettingDao
+    abstract fun auditDao(): AuditDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS audit_events (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        taskId TEXT,
+                        eventType TEXT NOT NULL,
+                        encryptedDetails TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_audit_events_createdAt ON audit_events(createdAt)"
+                )
+            }
+        }
+
         @Volatile private var instance: SpaceDriveDatabase? = null
 
         fun get(context: Context): SpaceDriveDatabase =
@@ -101,7 +153,7 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
                     context.applicationContext,
                     SpaceDriveDatabase::class.java,
                     "spacedrive-private.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

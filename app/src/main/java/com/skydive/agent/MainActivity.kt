@@ -811,7 +811,7 @@ private fun SettingsScreen(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Allow cloud AI automatically", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing.",
+                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing. Consent expires after 30 days and can be revoked at any time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

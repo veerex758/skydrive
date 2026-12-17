@@ -1,5 +1,9 @@
 package com.skydive.agent.core
 
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
+import com.skydive.agent.data.AuditDao
+import com.skydive.agent.data.AuditEventEntity
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.NoteDao
 import com.skydive.agent.data.NoteEntity
@@ -17,10 +21,20 @@ data class PrivateNote(
     val createdAt: Long
 )
 
+data class AuditEvent(
+    val id: String,
+    val taskId: String?,
+    val eventType: String,
+    val details: String,
+    val createdAt: Long
+)
+
 class TaskRepository(
     private val taskDao: TaskDao,
     private val noteDao: NoteDao,
     private val settingsDao: SecureSettingDao,
+    private val auditDao: AuditDao,
+    private val database: RoomDatabase,
     private val vault: KeystoreVault
 ) {
     fun observeTasks(): Flow<List<TaskRecord>> =
@@ -37,6 +51,33 @@ class TaskRepository(
             }
         }
 
+    fun observeAuditEvents(): Flow<List<AuditEvent>> =
+        auditDao.observeAll().map { entities ->
+            entities.mapNotNull { entity ->
+                runCatching {
+                    AuditEvent(
+                        id = entity.id,
+                        taskId = entity.taskId,
+                        eventType = entity.eventType,
+                        details = vault.decrypt(entity.encryptedDetails),
+                        createdAt = entity.createdAt
+                    )
+                }.getOrNull()
+            }
+        }
+
+    private fun auditEvent(
+        eventType: String,
+        taskId: String?,
+        details: String
+    ): AuditEventEntity = AuditEventEntity(
+        id = UUID.randomUUID().toString(),
+        taskId = taskId,
+        eventType = eventType,
+        encryptedDetails = vault.encrypt(details),
+        createdAt = System.currentTimeMillis()
+    )
+
     suspend fun create(request: String, plan: TaskPlan): TaskRecord {
         val now = System.currentTimeMillis()
         val entity = TaskEntity(
@@ -50,7 +91,16 @@ class TaskRepository(
             createdAt = now,
             updatedAt = now
         )
-        taskDao.upsert(entity)
+        database.withTransaction {
+            taskDao.upsert(entity)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "TASK_CREATED",
+                    taskId = entity.id,
+                    details = "state=NEEDS_REVIEW;revision=1"
+                )
+            )
+        }
         return entity.toDomain()
     }
 
@@ -99,7 +149,16 @@ class TaskRepository(
             state = newState.name,
             updatedAt = System.currentTimeMillis()
         )
-        taskDao.upsert(updated)
+        database.withTransaction {
+            taskDao.upsert(updated)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "STEP_STATUS_CHANGED",
+                    taskId = taskId,
+                    details = "stepId=$stepId;status=${status.name};taskState=${newState.name}"
+                )
+            )
+        }
         return updated.toDomain()
     }
 
@@ -123,7 +182,16 @@ class TaskRepository(
             approvedPlanHash = null,
             updatedAt = System.currentTimeMillis()
         )
-        taskDao.upsert(updated)
+        database.withTransaction {
+            taskDao.upsert(updated)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "PLAN_STEP_REMOVED",
+                    taskId = taskId,
+                    details = "stepId=$stepId;revision=${current.planRevision + 1}"
+                )
+            )
+        }
         return updated.toDomain()
     }
 
@@ -155,24 +223,58 @@ class TaskRepository(
             approvedPlanHash = hash,
             updatedAt = System.currentTimeMillis()
         )
-        taskDao.upsert(updated)
+        database.withTransaction {
+            taskDao.upsert(updated)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "STEP_APPROVED",
+                    taskId = taskId,
+                    details = "stepId=$stepId;revision=${current.planRevision};approvalHash=$hash"
+                )
+            )
+        }
         return updated.toDomain()
     }
 
     suspend fun addLocalNote(text: String) {
-        noteDao.insert(
-            NoteEntity(
-                id = UUID.randomUUID().toString(),
-                encryptedText = vault.encrypt(text),
-                createdAt = System.currentTimeMillis()
+        database.withTransaction {
+            noteDao.insert(
+                NoteEntity(
+                    id = UUID.randomUUID().toString(),
+                    encryptedText = vault.encrypt(text),
+                    createdAt = System.currentTimeMillis()
+                )
             )
-        )
+            auditDao.insert(
+                auditEvent(
+                    eventType = "PRIVATE_NOTE_SAVED",
+                    taskId = null,
+                    details = "characterCount=${text.length}"
+                )
+            )
+        }
     }
 
     suspend fun saveSetting(key: String, value: String) {
-        settingsDao.upsert(
-            SecureSettingEntity(key, vault.encrypt(value), System.currentTimeMillis())
-        )
+        val setting = SecureSettingEntity(key, vault.encrypt(value), System.currentTimeMillis())
+        if (key == "cloud_ai_enabled" || key == "ai_routing_mode") {
+            database.withTransaction {
+                settingsDao.upsert(setting)
+                auditDao.insert(
+                    auditEvent(
+                        eventType = if (key == "cloud_ai_enabled") {
+                            "CLOUD_AI_CONSENT_UPDATED"
+                        } else {
+                            "AI_ROUTING_PREFERENCE_UPDATED"
+                        },
+                        taskId = null,
+                        details = "$key=$value"
+                    )
+                )
+            }
+        } else {
+            settingsDao.upsert(setting)
+        }
     }
 
     suspend fun loadSetting(key: String): String? =
@@ -190,17 +292,40 @@ class TaskRepository(
         )) {
             "This task cannot be deleted while its action is active or its outcome is uncertain."
         }
-        taskDao.deleteById(id)
+        database.withTransaction {
+            taskDao.deleteById(id)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "TASK_DELETED",
+                    taskId = id,
+                    details = "previousState=${task.state.name}"
+                )
+            )
+        }
         return true
     }
 
     suspend fun clearHistory() {
-        taskDao.deleteAll()
-        noteDao.deleteAll()
+        database.withTransaction {
+            taskDao.deleteAll()
+            noteDao.deleteAll()
+            auditDao.deleteAll()
+        }
     }
 
     suspend fun markInterruptedTasks() {
-        taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
+        database.withTransaction {
+            val affected = taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
+            if (affected > 0) {
+                auditDao.insert(
+                    auditEvent(
+                        eventType = "INTERRUPTED_TASKS_MARKED_UNCERTAIN",
+                        taskId = null,
+                        details = "affectedTasks=$affected"
+                    )
+                )
+            }
+        }
     }
 
     private fun TaskEntity.toDomain() = TaskRecord(
