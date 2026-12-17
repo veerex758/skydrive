@@ -61,17 +61,26 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
         if (engine != null) return@withContext Result.success(0L)
 
         val started = SystemClock.elapsedRealtime()
-        val candidate = Engine(
-            EngineConfig(
-                modelPath = modelFile.absolutePath,
-                backend = Backend.CPU(),
-                cacheDir = appContext.cacheDir.absolutePath
-            )
-        )
         try {
+            val candidate = Engine(
+                EngineConfig(
+                    modelPath = modelFile.absolutePath,
+                    backend = Backend.CPU(),
+                    cacheDir = appContext.cacheDir.absolutePath
+                )
+            )
             candidate.initialize()
             engine = candidate
             Result.success(SystemClock.elapsedRealtime() - started)
+        } catch (memory: OutOfMemoryError) {
+            // A failed native allocation must be surfaced to the UI rather than crashing
+            // through the coroutine boundary. The process may still need memory pressure relief.
+            Result.failure(
+                IllegalStateException(
+                    "The device ran out of memory while loading Qwen3. Unload other apps and use lightweight mode on this device.",
+                    memory
+                )
+            )
         } catch (exception: Exception) {
             // LiteRT-LM documents that an Engine with failed initialize() must not be closed.
             Result.failure(exception)
