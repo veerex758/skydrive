@@ -42,6 +42,7 @@ private data class StoredCloudSession(
 data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
     val notes: List<PrivateNote> = emptyList(),
+    val auditEvents: List<AuditEvent> = emptyList(),
     val modelInstalled: Boolean = false,
     val modelLoaded: Boolean = false,
     val modelBusy: Boolean = false,
@@ -111,6 +112,11 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.observeNotes().collect { notes ->
                 _uiState.update { it.copy(notes = notes) }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeAuditEvents().collect { events ->
+                _uiState.update { it.copy(auditEvents = events) }
             }
         }
         viewModelScope.launch {

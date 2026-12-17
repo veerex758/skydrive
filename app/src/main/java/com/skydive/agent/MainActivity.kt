@@ -181,7 +181,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onRefresh = viewModel::refreshDeviceProfile
             )
             Destination.ACTIVITY -> ActivityScreen(
-                Modifier.padding(padding), state.tasks, state.notes
+                Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
             )
             Destination.SETTINGS -> SettingsScreen(
                 Modifier.padding(padding),
@@ -664,7 +664,8 @@ private fun ModelsScreen(
 private fun ActivityScreen(
     modifier: Modifier,
     tasks: List<TaskRecord>,
-    notes: List<PrivateNote>
+    notes: List<PrivateNote>,
+    auditEvents: List<AuditEvent>
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -676,8 +677,8 @@ private fun ActivityScreen(
             "Activity",
             "Task requests, approval receipts and private notes are stored encrypted on this device."
         )
-        if (tasks.isEmpty() && notes.isEmpty()) {
-            EmptyState("No activity yet", "Saved tasks and local notes will appear here.")
+        if (tasks.isEmpty() && notes.isEmpty() && auditEvents.isEmpty()) {
+            EmptyState("No activity yet", "Saved tasks, security events and local notes will appear here.")
         }
         if (tasks.isNotEmpty()) {
             Eyebrow("TASK HISTORY")
@@ -700,6 +701,30 @@ private fun ActivityScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+        }
+        if (auditEvents.isNotEmpty()) {
+            Eyebrow("SECURITY & PERMISSION HISTORY")
+            auditEvents.forEach { event ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            event.eventType.replace('_', ' '),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(event.details, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            formatDate(event.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
