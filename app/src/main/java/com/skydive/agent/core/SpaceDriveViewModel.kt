@@ -1,6 +1,7 @@
 package com.skydive.agent.core
 
 import android.app.Application
+import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -52,6 +53,8 @@ data class SpaceDriveUiState(
     val cloudConnecting: Boolean = false,
     val cloudConfigured: Boolean = false,
     val cloudStatus: String = "Cloud AI is not configured in this build.",
+    val cloudConnectionTesting: Boolean = false,
+    val cloudConnectionStatus: String = "Cloud connection has not been tested.",
     val downloadId: Long? = null,
     val downloadProgress: Int = 0,
     val planning: Boolean = false,
@@ -182,6 +185,40 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun importModel(uri: Uri) {
+        if (_uiState.value.modelBusy || _uiState.value.modelInstalled) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(modelBusy = true, modelStatus = "Importing existing model and verifying SHA-256…", planningError = null)
+            }
+            val result = downloads.importModel(uri)
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = true,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            downloadId = null,
+                            downloadProgress = 0,
+                            modelStatus = "Existing Qwen3 model imported and SHA-256 verified. No model download was used."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = false,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            modelStatus = failure.message ?: "The selected model could not be imported."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     private fun watchDownload(id: Long) {
         downloadMonitor?.cancel()
         downloadMonitor = viewModelScope.launch {
@@ -282,9 +319,11 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 DeviceProfiler.inspect(getApplication())
             }
             _uiState.update { it.copy(deviceReport = profile.asReport()) }
-            val blockReason = DeviceProfiler.modelLoadBlockReason(profile)
-            if (blockReason != null) {
-                _uiState.update { it.copy(modelBusy = false, modelStatus = blockReason) }
+            val selection = DeviceProfiler.runtimeSelection(profile)
+            if (!selection.supportsGenerativeLocalModel) {
+                _uiState.update {
+                    it.copy(modelBusy = false, modelStatus = selection.reason)
+                }
                 return@launch
             }
 
@@ -301,8 +340,15 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
 
-            _uiState.update { it.copy(modelStatus = "Loading Qwen3 on the device CPU…") }
-            val loadResult = localModel.load(modelFile.getOrThrow())
+            val selectedContext = selection.contextTokens ?: run {
+                _uiState.update { it.copy(modelBusy = false, modelStatus = selection.reason) }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(modelStatus = "Loading Qwen3 · " + selection.tier.name.lowercase() +
+                    " profile · " + selectedContext + "-token context on CPU…")
+            }
+            val loadResult = localModel.load(modelFile.getOrThrow(), selectedContext)
             loadResult.fold(
                 onSuccess = { elapsed ->
                     _uiState.update {
@@ -325,6 +371,34 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
             )
+        }
+    }
+
+    fun releaseModelForMemoryPressure() {
+        if (!localModel.isLoaded) return
+        planningJob?.cancel()
+        localModel.cancelCurrentGeneration()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    modelBusy = true,
+                    planning = false,
+                    modelStatus = "Android reported memory pressure. Releasing local model memory…"
+                )
+            }
+            val result = localModel.unload()
+            _uiState.update {
+                it.copy(
+                    modelBusy = false,
+                    modelLoaded = false,
+                    modelStatus = if (result.isSuccess) {
+                        "Local model was unloaded automatically to protect Android memory. Lightweight mode remains available."
+                    } else {
+                        "Android reported memory pressure. Model release failed: " +
+                            (result.exceptionOrNull()?.message ?: "unknown error")
+                    }
+                )
+            }
         }
     }
 
@@ -575,6 +649,33 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(cloudAiEnabled = enabled) }
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveSetting("cloud_ai_enabled", enabled.toString())
+        }
+    }
+
+    fun testCloudConnection() {
+        if (_uiState.value.cloudConnectionTesting) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    cloudConnectionTesting = true,
+                    cloudConnectionStatus = "Checking HTTPS gateway and server-side rate-limit storage…"
+                )
+            }
+            cloudPlanner.testConnection().fold(
+                onSuccess = { status ->
+                    _uiState.update {
+                        it.copy(cloudConnectionTesting = false, cloudConnectionStatus = status)
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            cloudConnectionTesting = false,
+                            cloudConnectionStatus = failure.message ?: "Cloud connection check failed."
+                        )
+                    }
+                }
+            )
         }
     }
 
