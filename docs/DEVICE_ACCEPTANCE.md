@@ -48,6 +48,13 @@ When the full-model guard blocks loading, verify the lightweight fallback can pr
 
 The exact Qwen3 runtime requirement on the Infinix remains unmeasured until a successful controlled load and benchmark are captured on that handset. The 2,200 MB free-RAM and 512 MB app-memory-class checks are conservative preflight heuristics, not measured device-specific requirements.
 
+## Onboarding and permission centre acceptance
+
+- Complete first-run onboarding and confirm that local-first processing, cloud opt-in, supported boundaries and action approval are explained.
+- Open Settings > Review permissions. Confirm Internet and network-state permissions show their purpose and Android grant state.
+- Confirm no runtime permission prompts are requested for these normal install-time permissions.
+- Open Android app settings to inspect available OS-level network controls.
+
 ## Task and recovery acceptance
 
 - Create plans for OPEN_SETTINGS, OPEN_DIALER, OPEN_WEB_LINK and SAVE_LOCAL_NOTE.

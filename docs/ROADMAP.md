@@ -10,11 +10,14 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Model remove/unload lifecycle and memory/storage guards
 - [x] Actual device diagnostics and in-app benchmark routine
 - [x] Local-first routing policy: Automatic, Local only and Cloud only
+- [x] Deterministic lightweight fallback for five unambiguous requests when the full local model is unavailable
 - [x] Cloud opt-in setting and encrypted access-token storage
 - [x] Optional HTTPS cloud gateway with server-side provider key, signed beta token validation and fail-closed per-device rate limiting
-- [ ] Configure and deploy the Vercel gateway, provider and Redis environment variables
+- [x] Confirm the six expected encrypted Vercel environment-variable entries exist (secret values were not decrypted)
+- [ ] Deploy the gateway from a source branch containing `cloud/`; current Production route returns 404 and is not live
 - [ ] Add durable account-based token issuance/refresh and subscription entitlements before public access
 - [ ] Run model download, load and benchmark on Infinix X6525D
+- [ ] Physically verify onboarding, permission centre, Android handoffs, offline behavior and process-death recovery on the Infinix
 
 ## Planner and control
 - [x] Typed task plan, strict bounded JSON parser and capability allowlist
@@ -43,7 +46,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Unit tests for allowlist, malformed/unsafe plan rejection and approval hash invariance
 - [x] Unit tests for local-first routing and explicit cloud-consent behavior
 - [x] Parser tests for supported-app, email, calendar, alarm and Maps request validation
-- [ ] CI test/lint/debug/release compile passes for the latest agent-capabilities commit
+- [x] CI passed cloud type-check, unit tests, Android lint, debug APK, release APK/AAB compilation, checksums and artifact upload on `84bc7a8ef247cf31c2c32eb9697c1ddb5209a01f` (run `49971967943`); signing verification was skipped because release secrets are absent
 - [ ] Infinix cold launch, model load, latency, app PSS, available RAM, thermal and battery measurements
 - [ ] Airplane-mode inference after the model is installed
 - [ ] End-to-end tests for every approved Android intent on the target phone
