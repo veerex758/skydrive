@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +70,7 @@ import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
 import com.skydive.agent.core.PlanParser
 import com.skydive.agent.core.PlanStep
+import com.skydive.agent.core.PairingCodeRules
 import com.skydive.agent.core.PrivateNote
 import com.skydive.agent.core.RiskLevel
 import com.skydive.agent.core.SpaceDriveUiState
@@ -739,6 +741,9 @@ private fun SettingsScreen(
     var confirmClear by remember { mutableStateOf(false) }
     var showPermissions by remember { mutableStateOf(false) }
     var pairingCode by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(state.cloudTokenSaved) {
+        if (state.cloudTokenSaved) pairingCode = ""
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -863,12 +868,16 @@ private fun SettingsScreen(
                         placeholder = { Text("Paste your pairing code") },
                         visualTransformation = PasswordVisualTransformation()
                     )
+                    Text(
+                        PairingCodeRules.validationMessage(pairingCode)
+                            ?: "Enter the full 32-character code. The code is one-use and expires after 15 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (PairingCodeRules.isValid(pairingCode)) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
-                        onClick = {
-                            onConnectCloud(pairingCode)
-                            pairingCode = ""
-                        },
-                        enabled = pairingCode.trim().length in 32..64 && !state.cloudConnecting,
+                        onClick = { onConnectCloud(pairingCode) },
+                        enabled = PairingCodeRules.isValid(pairingCode) && !state.cloudConnecting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (state.cloudConnecting) "Pairing device…" else "Connect this device securely")
