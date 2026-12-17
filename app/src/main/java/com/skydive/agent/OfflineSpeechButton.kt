@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
@@ -20,6 +21,7 @@ import java.util.UUID
 @Composable
 fun OfflineSpeechButton(text: String, emergencyStopActive: Boolean = false) {
     val context = LocalContext.current
+    val latestEmergencyStopActive by rememberUpdatedState(emergencyStopActive)
     var engine by remember { mutableStateOf<TextToSpeech?>(null) }
     var status by remember { mutableStateOf("Speech is stopped.") }
     var speaking by remember { mutableStateOf(false) }
@@ -54,6 +56,13 @@ fun OfflineSpeechButton(text: String, emergencyStopActive: Boolean = false) {
                 status = "Checking installed offline voices…"
 
                 val nextEngine = TextToSpeech(context) { result ->
+                    if (latestEmergencyStopActive) {
+                        engine?.stop()
+                        speaking = false
+                        initializing = false
+                        status = "Speech stopped by the emergency safety control."
+                        return@TextToSpeech
+                    }
                     initializing = false
                     if (result != TextToSpeech.SUCCESS) {
                         status = "Android speech output could not be initialized."

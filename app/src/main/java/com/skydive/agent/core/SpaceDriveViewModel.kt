@@ -648,6 +648,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     emergencyStopActive = true,
+                    cloudAiEnabled = false,
+                    cloudAiConsentExpiresAtMs = 0L,
                     safetyStatus = "Emergency stop is active. Cancelling agent work, model downloads and managed background jobs."
                 )
             }
@@ -655,8 +657,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
+        val activeModelOperation = modelOperationJob
         planningJob?.cancel(CancellationException("Emergency stop activated."))
-        modelOperationJob?.cancel(CancellationException("Emergency stop activated."))
+        activeModelOperation?.cancel(CancellationException("Emergency stop activated."))
         localModel.cancelCurrentGeneration()
         activeExecutionJobs.values.toList().forEach {
             it.cancel(CancellationException("Emergency stop activated."))
@@ -666,6 +669,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         BackgroundOperations.cancelAllOperations(application)
 
         viewModelScope.launch {
+            activeModelOperation?.join()
             val persisted = withContext(Dispatchers.IO) {
                 val preferenceSaved = runCatching {
                     application.getSharedPreferences(
@@ -679,7 +683,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
                 }.isSuccess
                 downloadId?.let { runCatching { downloads.cancelDownload(it) } }
-                val modelReleased = runCatching { localModel.unload() }.isSuccess
+                val modelReleased = runCatching { localModel.unload().getOrThrow() }.isSuccess
                 if (modelReleased) {
                     _uiState.update {
                         it.copy(modelLoaded = false, modelBusy = false,
@@ -708,12 +712,16 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         if (!emergencyStopLatched || !_uiState.value.safetyReady) return
         viewModelScope.launch {
             val cleared = withContext(Dispatchers.IO) {
-                val preferenceCleared = application.getSharedPreferences(
-                    "spacedrive_safety",
-                    android.content.Context.MODE_PRIVATE
-                ).edit().putBoolean("emergency_stop_active", false).commit()
-                repository.saveSetting("emergency_stop_active", "false")
-                preferenceCleared
+                val preferenceCleared = runCatching {
+                    application.getSharedPreferences(
+                        "spacedrive_safety",
+                        android.content.Context.MODE_PRIVATE
+                    ).edit().putBoolean("emergency_stop_active", false).commit()
+                }.getOrDefault(false)
+                val databaseCleared = runCatching {
+                    repository.saveSetting("emergency_stop_active", "false")
+                }.isSuccess
+                preferenceCleared && databaseCleared
             }
             if (cleared) {
                 emergencyStopLatched = false
@@ -1585,6 +1593,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setCloudAiEnabled(enabled: Boolean) {
+        if (blockIfStopped()) return
         val current = _uiState.value
         if (enabled && !current.cloudConfigured) {
             _uiState.update {
@@ -1609,7 +1618,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun testCloudConnection() {
-        if (_uiState.value.cloudConnectionTesting) return
+        if (blockIfStopped() || _uiState.value.cloudConnectionTesting) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(

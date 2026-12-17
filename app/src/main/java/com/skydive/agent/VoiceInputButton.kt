@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,12 +34,15 @@ fun VoiceInputButton(
     enabled: Boolean = true
 ) {
     val context = LocalContext.current
+    val latestEnabled by rememberUpdatedState(enabled)
     var status by remember { mutableStateOf("Voice input is idle.") }
     var listening by remember { mutableStateOf(false) }
     var activeRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
 
     val startOnDeviceRecognition: () -> Unit = {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        if (!latestEnabled) {
+            status = "Voice input is disabled by the emergency safety control."
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         ) {
             status = "On-device speech recognition is not installed or available. You can still type your request."
@@ -100,8 +104,9 @@ fun VoiceInputButton(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startOnDeviceRecognition()
-        else status = "Microphone permission was not granted. Voice input remains off."
+        if (granted && latestEnabled) startOnDeviceRecognition()
+        else if (!granted) status = "Microphone permission was not granted. Voice input remains off."
+        else status = "Voice input is disabled by the emergency safety control."
     }
 
     LaunchedEffect(enabled) {
