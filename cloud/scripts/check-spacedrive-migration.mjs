@@ -164,6 +164,18 @@ try {
   });
   assert.equal(revokedDeviceCannotRegisterAgain, true);
 
+  const forgedAuditDenied = await asUser(userA, async () => {
+    await assert.rejects(
+      db.query(
+        "INSERT INTO public.spacedrive_audit_events(user_id, event_type) VALUES ($1, 'forged_event')",
+        [userA]
+      ),
+      /permission denied/
+    );
+    return true;
+  });
+  assert.equal(forgedAuditDenied, true, "authenticated clients must not forge server audit events");
+
   const hashColumnDenied = await asUser(userA, async () => {
     await assert.rejects(
       db.query("SELECT refresh_token_hash FROM public.spacedrive_device_sessions LIMIT 1"),
@@ -180,7 +192,7 @@ try {
   assert.equal(rlsTables.rows[0].count, 7, "all SpaceDrive tables must enable RLS");
 
   process.stdout.write(
-    "SpaceDrive migration checks passed: 7 RLS tables, signup profiles, safe device registration/revocation, encrypted sync CAS, conflict preservation/resolution, cross-user isolation and session-token privacy.\\n"
+    "SpaceDrive migration checks passed: 7 RLS tables, signup profiles, safe device registration/revocation, encrypted sync CAS, conflict preservation/resolution, cross-user isolation, audit forgery prevention and session-token privacy.\\n"
   );
 } catch (error) {
   process.stderr.write((error?.stack ?? String(error)) + "\\n");

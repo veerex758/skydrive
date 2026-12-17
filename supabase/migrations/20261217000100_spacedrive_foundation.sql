@@ -173,15 +173,8 @@ create policy spacedrive_file_references_delete_own on public.spacedrive_file_re
 
 create policy spacedrive_audit_events_read_own on public.spacedrive_audit_events
     for select to authenticated using (user_id = (select auth.uid()));
-create policy spacedrive_audit_events_insert_own on public.spacedrive_audit_events
-    for insert to authenticated with check (
-      user_id = (select auth.uid()) and (
-        device_id is null or exists (
-          select 1 from public.spacedrive_devices d
-          where d.id = device_id and d.user_id = (select auth.uid())
-        )
-      )
-    );
+-- Audit inserts are server-owned. Client devices can read their own history but
+-- cannot forge or rewrite trusted device/security events.
 -- Explicit grants complement RLS. Sync writes remain RPC-only; sessions expose no token hashes.
 grant usage on schema public to authenticated;
 grant select, insert, update on public.spacedrive_profiles to authenticated;
@@ -189,8 +182,8 @@ grant select on public.spacedrive_devices to authenticated;
 grant select on public.spacedrive_sync_items to authenticated;
 grant select on public.spacedrive_sync_conflicts to authenticated;
 grant select, insert, update, delete on public.spacedrive_file_references to authenticated;
-grant select, insert on public.spacedrive_audit_events to authenticated;
-revoke update, delete on public.spacedrive_audit_events from anon, authenticated;
+grant select on public.spacedrive_audit_events to authenticated;
+revoke insert, update, delete on public.spacedrive_audit_events from anon, authenticated;
 
 create or replace function public.spacedrive_register_device(
     p_device_fingerprint_hash text,

@@ -730,17 +730,18 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             _uiState.update { it.copy(accountBusy = true, accountStatus = "Signing in securely…") }
-            supabaseAuthClient.signIn(email, password).fold(
-                onSuccess = ::activateSupabaseAccount,
-                onFailure = { failure ->
-                    _uiState.update {
-                        it.copy(
-                            accountBusy = false,
-                            accountStatus = failure.message ?: "SpaceDrive sign-in failed."
-                        )
-                    }
+            val result = supabaseAuthClient.signIn(email, password)
+            if (result.isSuccess) {
+                activateSupabaseAccount(result.getOrThrow())
+            } else {
+                val failure = result.exceptionOrNull()
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountStatus = failure?.message ?: "SpaceDrive sign-in failed."
+                    )
                 }
-            )
+            }
         }
     }
 
