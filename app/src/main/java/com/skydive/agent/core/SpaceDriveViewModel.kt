@@ -682,8 +682,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     fun connectCloudDevice(pairingCode: String) {
         if (_uiState.value.cloudConnecting) return
         val code = pairingCode.trim()
-        if (code.length !in 32..64) {
-            _uiState.update { it.copy(cloudStatus = "Enter the one-time pairing code generated for this device.") }
+        if (!PairingCodeRules.isValid(code)) {
+            _uiState.update { it.copy(cloudStatus = "Enter a valid 32-character one-time pairing code.") }
             return
         }
         if (BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isBlank()) {
