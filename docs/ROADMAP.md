@@ -15,8 +15,10 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Cloud opt-in setting and encrypted access-token storage
 - [x] Optional HTTPS cloud gateway with server-side provider key, signed beta token validation and fail-closed per-device rate limiting
 - [x] Confirm the six expected encrypted Vercel environment-variable entries exist (secret values were not decrypted)
-- [x] Production plan/auth endpoint routing responds with expected method/auth/input-validation status codes (route reachability only, not successful provider inference)
-- [x] Add a no-cost `/api/v1/health` check for server configuration and Upstash Redis PING; deploy and verify this new route before calling the complete cloud connection verified
+- [x] Existing Production plan/auth endpoint routing responds with expected method/auth/input-validation status codes (route reachability only, not successful provider inference)
+- [ ] Deploy the latest consolidated cloud source to the intended Vercel project and confirm its root directory, production branch and deployment commit
+- [x] Implement a no-cost `/api/v1/health` check for server configuration and Upstash Redis PING without calling the AI provider
+- [ ] Deploy the health route to the intended Vercel Production project and verify a successful Redis PING response
 - [ ] Add durable account-based token issuance/refresh and subscription entitlements before public access
 - [ ] Run model import, adaptive selection, load and benchmark on Infinix X6525D after installing the new build
 - [ ] Physically verify onboarding, permission centre, Android handoffs, offline behavior and process-death recovery on the Infinix
