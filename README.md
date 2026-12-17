@@ -15,7 +15,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 
 - Jetpack Compose app shell and Graphite & Field light/dark theme
 - LiteRT-LM runtime owner with background initialization, generation cancellation and model release
-- Device RAM/storage profile, model download/progress/cancel, published SHA-256 verification and private model storage
+- Adaptive device profile (physical RAM, low-memory state, thermal status, storage, ABI and CPU capability), context-aware model memory budgets, model download/progress/cancel, SAF import of an existing verified Qwen3 artifact, and private model storage
 - Local prompt planner with a strict capability allowlist and bounded JSON plan parser
 - Automatic routing policy: local model first; cloud fallback only after explicit user opt-in and only when configured
 - Local only, Automatic and Cloud only routing preferences persisted in encrypted settings
@@ -46,7 +46,7 @@ The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app
 
 ## Cloud gateway
 
-The optional Vercel gateway lives in `cloud/`. Set the Vercel project's root directory to `cloud` and configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway requires an HTTPS provider endpoint, server-side provider key, signed access-token secret and Upstash Redis REST credentials for fail-closed per-device rate limiting.
+The optional Vercel gateway lives in `cloud/`. Set the Vercel project's root directory to `cloud` and configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway requires an HTTPS provider endpoint, server-side provider key, signed access-token secret and Upstash Redis REST credentials for fail-closed per-device rate limiting. A no-cost GET /api/v1/health route checks server configuration and Redis PING without calling the AI provider; it does not prove model-provider generation succeeds.
 
 Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; it does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-generated one-time pairing codes and beta rate limits are not a complete commercial account, subscription or billing system.
 
