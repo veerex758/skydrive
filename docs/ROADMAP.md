@@ -7,16 +7,18 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Graphite & Field light/dark theme
 - [x] LiteRT-LM dependency and runtime owner
 - [x] User-triggered model download with progress, cancel, SHA-256 verification and private storage
-- [x] Model remove/unload lifecycle and memory/storage guards
+- [x] Model remove/unload lifecycle, context-aware adaptive memory budgeting, low-memory fallback and monitored initialization
+- [x] Android document-picker import for an existing SHA-256-verified Qwen3 model
 - [x] Actual device diagnostics and in-app benchmark routine
 - [x] Local-first routing policy: Automatic, Local only and Cloud only
 - [x] Deterministic lightweight fallback for five unambiguous requests when the full local model is unavailable
 - [x] Cloud opt-in setting and encrypted access-token storage
 - [x] Optional HTTPS cloud gateway with server-side provider key, signed beta token validation and fail-closed per-device rate limiting
 - [x] Confirm the six expected encrypted Vercel environment-variable entries exist (secret values were not decrypted)
-- [ ] Deploy the gateway from a source branch containing `cloud/`; current Production route returns 404 and is not live
+- [x] Production plan/auth endpoint routing responds with expected method/auth/input-validation status codes (route reachability only, not successful provider inference)
+- [x] Add a no-cost `/api/v1/health` check for server configuration and Upstash Redis PING; deploy and verify this new route before calling the complete cloud connection verified
 - [ ] Add durable account-based token issuance/refresh and subscription entitlements before public access
-- [ ] Run model download, load and benchmark on Infinix X6525D
+- [ ] Run model import, adaptive selection, load and benchmark on Infinix X6525D after installing the new build
 - [ ] Physically verify onboarding, permission centre, Android handoffs, offline behavior and process-death recovery on the Infinix
 
 ## Planner and control
@@ -51,7 +53,8 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Airplane-mode inference after the model is installed
 - [ ] End-to-end tests for every approved Android intent on the target phone
 - [ ] Security review of downloaded model integrity and Keystore lifecycle
-- [ ] Multi-device Android compatibility review
+- [ ] Multi-device Android compatibility review across entry, budget, mid-range and high-RAM devices
+- [ ] Verify the no-cost cloud health route after deployment; separately test a real paired-device plan request with an explicitly authorized provider call
 
 ## Commercial release
 - [x] Conditional release signing configuration that reads owner-supplied secrets only
