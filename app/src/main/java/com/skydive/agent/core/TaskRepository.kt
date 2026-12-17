@@ -41,6 +41,15 @@ data class LocalSyncChange(
     val localUpdatedAt: Long
 )
 
+enum class ApprovedLocalStepStatus {
+    COMPLETED, ALREADY_COMPLETED, STOPPED, NOT_FOUND, NOT_APPROVED, UNSUPPORTED
+}
+
+data class ApprovedLocalStepResult(
+    val status: ApprovedLocalStepStatus,
+    val message: String
+)
+
 class TaskRepository(
     private val taskDao: TaskDao,
     private val noteDao: NoteDao,
@@ -513,6 +522,149 @@ class TaskRepository(
             )
         }
         return updated.toDomain()
+    }
+
+    /**
+     * Runs an approved private-note step as one SQLite transaction.
+     * The encrypted note, verified task step, sync metadata and audit record
+     * commit together; a crash cannot persist the note without its receipt.
+     */
+    suspend fun executeApprovedLocalNote(
+        taskId: String,
+        stepId: String
+    ): ApprovedLocalStepResult = database.withTransaction {
+        val entity = taskDao.findById(taskId)
+            ?: return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.NOT_FOUND,
+                "Task no longer exists."
+            )
+        val current = entity.toDomain()
+        val step = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.NOT_FOUND,
+                "Approved task step no longer exists."
+            )
+
+        if (step.capability != CapabilityId.SAVE_LOCAL_NOTE) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.UNSUPPORTED,
+                "Only private local-note saves are allowed in background execution."
+            )
+        }
+
+        val noteId = "agent-note:$taskId:$stepId"
+        if (step.status == StepStatus.VERIFIED) {
+            val saved = noteDao.findById(noteId)
+            return@withTransaction if (
+                saved != null && vault.decrypt(saved.encryptedText) == step.value
+            ) {
+                ApprovedLocalStepResult(
+                    ApprovedLocalStepStatus.ALREADY_COMPLETED,
+                    "The private note was already saved and verified."
+                )
+            } else {
+                ApprovedLocalStepResult(
+                    ApprovedLocalStepStatus.NOT_APPROVED,
+                    "The verified note receipt is missing or does not match. Review this task."
+                )
+            }
+        }
+
+        if (
+            step.status != StepStatus.APPROVED ||
+            current.state !in setOf(TaskState.APPROVED, TaskState.NEEDS_REVIEW) ||
+            current.approvedRevision != current.planRevision ||
+            current.approvedPlanHash.isNullOrBlank() ||
+            current.approvedPlanHash != PlanParser.approvalHash(current.plan)
+        ) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.NOT_APPROVED,
+                "The exact current plan is not approved. Review and approve this step again."
+            )
+        }
+
+        val savedStopLatch = settingsDao.find("emergency_stop_active")
+            ?.let { vault.decrypt(it.encryptedValue) == "true" } ?: false
+        if (savedStopLatch) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.STOPPED,
+                "Emergency stop is active. The local action was not started."
+            )
+        }
+
+        val noteText = step.value
+        if (noteText.isNullOrBlank() || noteText.length > 4_000) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.UNSUPPORTED,
+                "The note is empty or exceeds the 4,000-character execution limit."
+            )
+        }
+
+        val existingNote = noteDao.findById(noteId)
+        if (existingNote != null && vault.decrypt(existingNote.encryptedText) != noteText) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.NOT_APPROVED,
+                "A conflicting note receipt exists. No existing data was overwritten."
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        if (existingNote == null) {
+            noteDao.insert(
+                NoteEntity(
+                    id = noteId,
+                    encryptedText = vault.encrypt(noteText),
+                    createdAt = now
+                )
+            )
+        }
+        markSyncDirty("note", noteId)
+
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { candidate ->
+                if (candidate.id == stepId) {
+                    candidate.copy(
+                        status = StepStatus.VERIFIED,
+                        resultMessage = "Private note saved in SpaceDrive's encrypted local database."
+                    )
+                } else candidate
+            }
+        )
+        val terminalStatuses = setOf(
+            StepStatus.VERIFIED,
+            StepStatus.HANDOFF_OPENED,
+            StepStatus.REJECTED
+        )
+        val nextState = when {
+            updatedPlan.steps.all { it.status == StepStatus.REJECTED } -> TaskState.REJECTED
+            updatedPlan.steps.all { it.status in terminalStatuses } -> TaskState.COMPLETED
+            updatedPlan.steps.any { it.status == StepStatus.UNKNOWN } -> TaskState.UNCERTAIN
+            updatedPlan.steps.any { it.status == StepStatus.FAILED } -> TaskState.FAILED
+            updatedPlan.steps.any {
+                it.status == StepStatus.APPROVED || it.status == StepStatus.ATTEMPTED
+            } -> TaskState.APPROVED
+            else -> TaskState.NEEDS_REVIEW
+        }
+        taskDao.upsert(
+            entity.copy(
+                encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+                state = nextState.name,
+                updatedAt = now
+            )
+        )
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "APPROVED_LOCAL_NOTE_SAVED",
+                taskId = taskId,
+                details = "stepId=$stepId;noteId=$noteId;characterCount=${noteText.length}"
+            )
+        )
+
+        ApprovedLocalStepResult(
+            ApprovedLocalStepStatus.COMPLETED,
+            "Private note saved and verified on this device."
+        )
     }
 
     suspend fun addLocalNote(text: String) {
