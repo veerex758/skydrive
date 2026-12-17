@@ -1,6 +1,9 @@
 package com.skydive.agent
 
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +63,32 @@ fun OfflineSpeechButton(text: String) {
                             speaking = false
                         } else {
                             activeEngine.voice = localVoice
+                            activeEngine.setOnUtteranceProgressListener(
+                                object : UtteranceProgressListener() {
+                                    private val mainHandler = Handler(Looper.getMainLooper())
+
+                                    override fun onStart(utteranceId: String) {
+                                        mainHandler.post {
+                                            speaking = true
+                                            status = "Speaking with an installed offline voice."
+                                        }
+                                    }
+
+                                    override fun onDone(utteranceId: String) {
+                                        mainHandler.post {
+                                            speaking = false
+                                            status = "Speech finished."
+                                        }
+                                    }
+
+                                    override fun onError(utteranceId: String) {
+                                        mainHandler.post {
+                                            speaking = false
+                                            status = "Speech output failed."
+                                        }
+                                    }
+                                }
+                            )
                             val utteranceId = "spacedrive-" + UUID.randomUUID()
                             val code = activeEngine.speak(
                                 text.take(1600),
