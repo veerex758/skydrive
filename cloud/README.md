@@ -8,6 +8,7 @@ The cloud service is an optional task-planning extension. Android local inferenc
 - \`POST /api/v1/auth/refresh\`: rotates the refresh token and issues a new 15-minute access token.
 - \`POST /api/v1/auth/revoke\`: revokes the device session.
 - \`POST /api/v1/plan\`: accepts the current task request and returns a proposed plan.
+- \`GET /api/v1/health\`: performs a no-cost gateway configuration and Redis PING check. It does not make an AI-provider request.
 
 The Android app validates cloud output locally and still requires explicit user approval for every action. The plan API only accepts the task request text. It does not accept files, screen captures, notifications, credentials, private notes or saved task history.
 
@@ -22,7 +23,7 @@ Set these as encrypted server-side Vercel environment variables for the cloud pr
 - \`SPACEDRIVE_RATE_LIMIT_REDIS_URL\`: HTTPS Upstash Redis REST URL.
 - \`SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN\`: Upstash Redis REST bearer token.
 
-All three auth routes and the planning route use the same Redis database. A Redis outage fails closed for cloud authentication and cloud planning; it does not disable local inference.
+The Android Settings screen can run a no-cost GET health check before enabling cloud routing. A healthy response confirms gateway configuration and Redis connectivity, but does not spend provider credits or verify that a specific AI model can generate. All three auth routes and the planning route use the same Redis database. A Redis outage fails closed for cloud authentication and cloud planning; it does not disable local inference.
 
 The Vercel project root directory must be \`cloud\`. The Android build embeds the public planning endpoint \`https://spacedrive-nine.vercel.app/api/v1/plan\` by default. Override it with the Gradle property \`-PSPACEDRIVE_CLOUD_AI_URL=...\`, the \`SPACEDRIVE_CLOUD_AI_URL\` build environment variable, or the GitHub Actions repository variable of the same name. The URL is public configuration, not a credential.
 
