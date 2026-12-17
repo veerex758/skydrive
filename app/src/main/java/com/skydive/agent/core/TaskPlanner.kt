@@ -4,7 +4,8 @@ import kotlinx.coroutines.CancellationException
 
 class TaskPlanner(
     private val modelEngine: LocalModelEngine,
-    private val cloudPlanner: CloudTaskPlanner
+    private val cloudPlanner: CloudTaskPlanner,
+    private val lightweightPlanner: LightweightTaskPlanner = LightweightTaskPlanner()
 ) {
     suspend fun createPlan(
         userRequest: String,
@@ -47,16 +48,20 @@ class TaskPlanner(
                                 localFailure
                             )
                         }
-                        else -> localResult
+                        else -> lightweightPlanner.createPlan(cleanRequest)
                     }
                 }
             }
 
             AiRoute.CLOUD -> cloudPlanner.createPlan(cleanRequest)
 
-            AiRoute.UNAVAILABLE -> Result.failure(
-                IllegalStateException(unavailableMessage(preferences, modelEngine.isLoaded, cloudConfigured, cloudAvailable))
-            )
+            AiRoute.UNAVAILABLE -> if (preferences.mode != AiRoutingMode.CLOUD_ONLY) {
+                lightweightPlanner.createPlan(cleanRequest)
+            } else {
+                Result.failure(
+                    IllegalStateException(unavailableMessage(preferences, modelEngine.isLoaded, cloudConfigured, cloudAvailable))
+                )
+            }
         }
     }
 
