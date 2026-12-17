@@ -131,7 +131,7 @@ object DeviceProfiler {
         if (profile.availableRamMb < MINIMUM_FREE_RAM_FOR_MODEL_MB) {
             return "SpaceDrive measured " + profile.availableRamMb +
                 " MB available RAM. Model loading is blocked below " +
-                MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk."
+                MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk. SpaceDrive will use lightweight mode instead."
         }
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_LOAD_MB) {
             return "At least " + MINIMUM_FREE_STORAGE_FOR_LOAD_MB +
