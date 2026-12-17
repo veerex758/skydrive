@@ -29,6 +29,16 @@ data class SupabaseDeviceSession(
     val expiresAtMs: Long
 )
 
+data class SupabaseSyncKeyEnvelope(
+    val userId: String,
+    val keyVersion: Int,
+    val kdfAlgorithm: String,
+    val kdfIterations: Int,
+    val salt: String,
+    val nonce: String,
+    val wrappedKey: String
+)
+
 data class SupabaseAuthResult(
     val session: SupabaseAccountSession?,
     val confirmationRequired: Boolean
@@ -109,6 +119,8 @@ class SupabaseAuthClient(
 
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && anonKey.isNotBlank()
+
+    fun newDeviceProof(): String = SupabaseEndpointRules.newDeviceProof()
 
     suspend fun signUp(email: String, password: String): Result<SupabaseAuthResult> {
         val valid = validateCredentials(email, password)
@@ -218,6 +230,58 @@ class SupabaseAuthClient(
             val rows = payload.optJSONArray("items") ?: JSONArray()
             (0 until rows.length()).map { parseDevice(rows.getJSONObject(it)) }
         }
+
+    suspend fun getSyncKeyEnvelope(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession
+    ): Result<SupabaseSyncKeyEnvelope?> =
+        request(
+            method = "GET",
+            path = "/rest/v1/spacedrive_user_key_envelopes?select=user_id,key_version,kdf_algorithm,kdf_iterations,salt,nonce,wrapped_key" +
+                "&user_id=eq." + queryEncode(session.userId) + "&limit=1",
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof,
+            acceptArray = true
+        ).mapCatching { payload ->
+            val rows = payload.optJSONArray("items") ?: JSONArray()
+            if (rows.length() == 0) {
+                null
+            } else {
+                val row = rows.getJSONObject(0)
+                SupabaseSyncKeyEnvelope(
+                    userId = row.getString("user_id"),
+                    keyVersion = row.getInt("key_version"),
+                    kdfAlgorithm = row.getString("kdf_algorithm"),
+                    kdfIterations = row.getInt("kdf_iterations"),
+                    salt = row.getString("salt"),
+                    nonce = row.getString("nonce"),
+                    wrappedKey = row.getString("wrapped_key")
+                )
+            }
+        }
+
+    suspend fun createSyncKeyEnvelope(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession,
+        envelope: SupabaseSyncKeyEnvelope
+    ): Result<Unit> =
+        request(
+            method = "POST",
+            path = "/rest/v1/spacedrive_user_key_envelopes",
+            body = JSONObject()
+                .put("user_id", session.userId)
+                .put("key_version", envelope.keyVersion)
+                .put("kdf_algorithm", envelope.kdfAlgorithm)
+                .put("kdf_iterations", envelope.kdfIterations)
+                .put("salt", envelope.salt)
+                .put("nonce", envelope.nonce)
+                .put("wrapped_key", envelope.wrappedKey),
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof,
+            prefer = "return=minimal"
+        ).map { Unit }
 
     suspend fun revokeDevice(
         session: SupabaseAccountSession,
