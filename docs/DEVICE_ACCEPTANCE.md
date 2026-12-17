@@ -42,11 +42,11 @@ Also save the in-app Device Profile from Models.
 6. Unload the model and check that app PSS falls.
 7. Repeat after reboot.
 
-Do not change the RAM or app-memory-class guards purely to make the test pass. First record available RAM, Android app memory class, total RAM and observed process PSS. A model that causes system instability is not an acceptable success.
+Do not weaken adaptive memory estimates or safety margins purely to make the test pass. First record available physical RAM, Android low-memory state and threshold, total RAM, thermal state, free storage and observed process PSS. Android app memory class is diagnostic only and is not a hard eligibility gate. MemFusion/virtual RAM must not be counted as physical RAM. A model that causes system instability is not an acceptable success.
 
 When the full-model guard blocks loading, verify the lightweight fallback can prepare each supported request: open Settings, save a private note, search Maps, open a valid HTTPS link and prepare the dialer. Confirm unsupported/ambiguous requests are rejected and every resulting step still waits for explicit approval. This fallback is deterministic and is not a smaller generative model.
 
-The exact Qwen3 runtime requirement on the Infinix remains unmeasured until a successful controlled load and benchmark are captured on that handset. The 2,200 MB free-RAM and 512 MB app-memory-class checks are conservative preflight heuristics, not measured device-specific requirements.
+The exact Qwen3 runtime requirement on the Infinix remains unmeasured until a successful controlled load and benchmark are captured on that handset. The adaptive memory budget is a conservative preflight estimate, not a measured device-specific requirement. It accounts for weights, KV cache, inference buffers, runtime overhead, safety margin and Android reserve.
 
 ## Onboarding and permission centre acceptance
 
