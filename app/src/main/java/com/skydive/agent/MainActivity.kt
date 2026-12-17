@@ -3,11 +3,14 @@ package com.skydive.agent
 import android.content.ClipData
 import android.content.Context
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -78,14 +81,23 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var appViewModel: SpaceDriveViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val appViewModel = ViewModelProvider(this)[SpaceDriveViewModel::class.java]
+        appViewModel = ViewModelProvider(this)[SpaceDriveViewModel::class.java]
         setContent {
             val state by appViewModel.uiState.collectAsState()
             SpaceDriveTheme(darkTheme = state.darkTheme) {
                 SpaceDriveApp(appViewModel, state)
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::appViewModel.isInitialized && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            appViewModel.releaseModelForMemoryPressure()
         }
     }
 }
@@ -163,6 +175,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onUnload = viewModel::unloadModel,
                 onBenchmark = viewModel::runBenchmark,
                 onRemove = viewModel::removeModel,
+                onImport = viewModel::importModel,
                 onRefresh = viewModel::refreshDeviceProfile
             )
             Destination.ACTIVITY -> ActivityScreen(
@@ -176,6 +189,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onCloudAiEnabledChange = viewModel::setCloudAiEnabled,
                 onConnectCloud = viewModel::connectCloudDevice,
                 onDisconnectCloud = viewModel::removeCloudAccessToken,
+                onTestCloudConnection = viewModel::testCloudConnection,
                 onClearHistory = viewModel::clearHistory
             )
         }
@@ -498,10 +512,15 @@ private fun ModelsScreen(
     onUnload: () -> Unit,
     onBenchmark: () -> Unit,
     onRemove: () -> Unit,
+    onImport: (Uri) -> Unit,
     onRefresh: () -> Unit
 ) {
     var confirmDownload by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    val modelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { selectedUri -> selectedUri?.let(onImport) }
+    )
     val context = LocalContext.current
 
     Column(
@@ -539,6 +558,17 @@ private fun ModelsScreen(
                 enabled = !state.modelBusy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Download local model · ~343 MB") }
+            OutlinedButton(
+                onClick = { modelPicker.launch(arrayOf("*/*")) },
+                enabled = !state.modelBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Import existing model · no data download") }
+            Text(
+                "Select an existing Qwen3 .litertlm file from Downloads or shared storage. " +
+                    "SpaceDrive verifies its SHA-256 and copies it into private storage.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (state.downloadId != null) {
             OutlinedButton(onClick = onCancelDownload, modifier = Modifier.fillMaxWidth()) {
@@ -589,9 +619,9 @@ private fun ModelsScreen(
             }
         }
         Text(
-            "The full Qwen3 model is loaded only when measured free RAM and Android app memory class meet its conservative compatibility profile. " +
-                "If this phone is below that profile, SpaceDrive switches to a lightweight rule-based assistant for simple supported tasks. " +
-                "It does not pretend that the lightweight fallback is a generative AI model.",
+            "SpaceDrive chooses a Qwen3 context size from live physical-memory headroom, Android low-memory state, storage and thermal status. " +
+                "App heap class and MemFusion are diagnostic only, not treated as physical inference RAM. " +
+                "When no supported context fits, the deterministic lightweight planner stays available.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -702,6 +732,7 @@ private fun SettingsScreen(
     onCloudAiEnabledChange: (Boolean) -> Unit,
     onConnectCloud: (String) -> Unit,
     onDisconnectCloud: () -> Unit,
+    onTestCloudConnection: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
@@ -791,6 +822,18 @@ private fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (state.cloudConfigured) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onTestCloudConnection,
+                    enabled = !state.cloudConnectionTesting,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state.cloudConnectionTesting) "Testing cloud connection…" else "Test cloud connection")
+                }
+                Text(
+                    state.cloudConnectionStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (state.cloudTokenSaved) {
                     Text(
