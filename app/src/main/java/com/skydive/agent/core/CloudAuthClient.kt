@@ -20,6 +20,27 @@ data class CloudCredentials(
 internal object CloudAuthEndpoints {
     private val allowedRoutes = setOf("enroll", "refresh", "revoke")
 
+    fun healthForPlanEndpoint(planEndpoint: String): String {
+        val parsed = URI(planEndpoint)
+        require(
+            parsed.scheme.equals("https", ignoreCase = true) &&
+                !parsed.host.isNullOrBlank() &&
+                parsed.rawUserInfo == null &&
+                parsed.rawQuery == null &&
+                parsed.rawFragment == null &&
+                parsed.path == "/api/v1/plan"
+        ) { "The SpaceDrive cloud endpoint must be a validated HTTPS planning endpoint." }
+        return URI(
+            parsed.scheme,
+            null,
+            parsed.host,
+            parsed.port,
+            "/api/v1/health",
+            null,
+            null
+        ).toASCIIString()
+    }
+
     fun forPlanEndpoint(planEndpoint: String, route: String): String {
         require(route in allowedRoutes) { "Unsupported cloud authentication route." }
         val parsed = URI(planEndpoint)
