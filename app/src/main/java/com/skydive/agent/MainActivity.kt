@@ -3,6 +3,7 @@ package com.skydive.agent
 import android.content.ClipData
 import android.content.Context
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -80,14 +81,23 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var appViewModel: SpaceDriveViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val appViewModel = ViewModelProvider(this)[SpaceDriveViewModel::class.java]
+        appViewModel = ViewModelProvider(this)[SpaceDriveViewModel::class.java]
         setContent {
             val state by appViewModel.uiState.collectAsState()
             SpaceDriveTheme(darkTheme = state.darkTheme) {
                 SpaceDriveApp(appViewModel, state)
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::appViewModel.isInitialized) {
+            appViewModel.releaseModelForMemoryPressure()
         }
     }
 }
