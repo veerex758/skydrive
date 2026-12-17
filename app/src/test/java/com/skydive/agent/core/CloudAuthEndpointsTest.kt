@@ -24,6 +24,30 @@ class CloudAuthEndpointsTest {
     }
 
     @Test
+    fun healthEndpointUsesTheValidatedCloudOrigin() {
+        assertEquals(
+            "https://api.example.test:8443/api/v1/health",
+            CloudAuthEndpoints.healthForPlanEndpoint(
+                "https://api.example.test:8443/api/v1/plan"
+            )
+        )
+    }
+
+    @Test
+    fun healthEndpointRejectsUntrustedPlanEndpoints() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.healthForPlanEndpoint(
+                "http://api.example.test/api/v1/plan"
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.healthForPlanEndpoint(
+                "https://api.example.test/api/v1/plan?secret=value"
+            )
+        }
+    }
+
+    @Test
     fun rejectsNonHttpsEndpoints() {
         assertThrows(IllegalArgumentException::class.java) {
             CloudAuthEndpoints.forPlanEndpoint(
