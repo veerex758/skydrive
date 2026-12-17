@@ -9,7 +9,7 @@ Specification: SpaceDrive Master Build Prompt v1.0.
 - Kotlin / Jetpack Compose Android application with Assistant, Tasks, Models, Activity and Settings.
 - First-run onboarding and an in-app permission centre for the two normal install-time network permissions.
 - LiteRT-LM runtime integration, user-triggered model download, integrity checks, private storage, cancellation and unload.
-- Device diagnostics, low-memory preflight and deterministic lightweight fallback for five bounded actions.
+- Adaptive device profiling and Qwen3 context selection across physical-memory tiers, monitored native initialization, deterministic lightweight fallback for five bounded actions, and SAF import of an existing SHA-256-verified model.
 - Local-first routing with explicit cloud opt-in and a separate cloud-only mode.
 - One-time device pairing, 15-minute signed access tokens, rotating refresh sessions, Redis-backed revocation and fail-closed per-session rate limiting are implemented in source; runtime verification is still pending.
 - Deterministic plan validation, operation-specific approval, cancellation and uncertain-state recovery.
@@ -19,6 +19,8 @@ Specification: SpaceDrive Master Build Prompt v1.0.
 Latest CI evidence before this branch update: run `49971967943` on commit `84bc7a8ef247cf31c2c32eb9697c1ddb5209a01f`, conclusion `success`. Release signing restoration and signature verification were skipped because owner signing secrets are absent. This is not evidence for the device-authentication branch until its own CI run completes.
 
 ## Open or blocked gates
+
+- The adaptive-runtime branch adds the `/api/v1/health` route and Android no-cost health-check UI. Until that branch is deployed to Vercel Production and returns `200 {status: ready}` after a live Redis PING, treat the cloud/web connection as route-reachable but not dependency-health verified. A separate authorized paired-device task request is still required to verify upstream model generation.
 
 | Requirement | Current state | Evidence required |
 | --- | --- | --- |
