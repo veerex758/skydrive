@@ -25,7 +25,7 @@ class ModelMemoryBudgetTest {
         assertEquals(256L, budget.runtimeOverheadMb)
         assertEquals(1224L, budget.workingSetMb)
         assertEquals(306L, budget.safetyMarginMb)
-        assertEquals(306L, budget.androidReserveMb)
+        assertEquals(614L, budget.androidReserveMb)
     }
 
     @Test
