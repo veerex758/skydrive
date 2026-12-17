@@ -7,7 +7,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Android app (minSdk 26; compile/target SDK 36)
 - Local model runtime: LiteRT-LM with the Qwen3 0.6B dynamic INT4 model
 - Model download remains outside the APK, is user-triggered, and is SHA-256 verified before loading
-- Five app sections: Assistant, Tasks, Models, Activity and Settings
+- Six app sections: Assistant, Tasks, Models, Live Operations, Activity and Settings
 - Warm Bone / Carbon Ink / Field Green / restrained Copper design system
 - Assisted control: no general AccessibilityService, arbitrary app tapping or silent automation
 
@@ -29,10 +29,14 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Room task history and settings encrypted using Android Keystore AES-256-GCM
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
+- User-started on-device speech recognition and offline TTS when an installed local voice exists
+- CameraX photo/video capture with visible preview, microphone audio off by default and app-private media storage
+- WorkManager-backed diagnostics with progress, cancellation and private report output
+- Scoped private file manager for SpaceDrive media, reports and user-selected imports/exports
 
 ## Important limitations
 
-This is not unrestricted computer-use automation. It does not read notifications, record screens, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
+This is not unrestricted computer-use automation. It does not read notifications, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. Voice recognition is user-started and on-device only; speech output uses only an installed voice marked as not requiring a network connection. Camera preview and recording are user-started and visible; audio recording is off by default. Media and imports stay in app-private storage unless the user exports them. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
 
 The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. Published peak-memory figures around 1.9–2.1 GiB are reference measurements from other phones, not an Infinix X6525D benchmark or a guaranteed LiteRT-LM minimum. The adaptive full-model preflight estimates model weights, context-bounded KV cache, inference buffers, LiteRT-LM/runtime overhead, Android reserve and a safety margin using the current device profile. It also checks Android low-memory state, available storage and thermal conditions, and monitors memory during initialization. Android app memory class is diagnostic only, not a hard eligibility gate. These estimates are conservative preflight bounds, not measured requirements; actual compatibility and peak memory still require testing on each target device.
 
@@ -63,4 +67,4 @@ For GitHub Actions, store the keystore as SPACEDRIVE_KEYSTORE_BASE64 and the rem
 
 ## Safety and privacy
 
-Task text, plans, notes, saved preferences and device access/refresh credentials are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the current task text may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. The app requests only internet and network-state permissions; it does not request contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions.
+Task text, plans, notes, saved preferences and device access/refresh credentials are encrypted at rest with Android Keystore. By default, task requests stay on-device. Only the current task text may be sent over HTTPS to the SpaceDrive gateway after the user explicitly enables cloud AI. Screen contents, notifications, credentials, saved notes and task history are never sent by this gateway. The app requests internet and network-state permissions at install time. Camera and microphone are requested at runtime only when the corresponding user-started features are used. It does not request contacts, calendar, SMS, phone-call, notification-reading, accessibility or screen-capture permissions. File import/export uses the Android document picker rather than broad shared-storage access. The Room database protects tasks, plans, notes, settings and device credentials with Android Keystore AES-GCM; media and imported documents are stored separately in the app-private files area and are not described as Room-encrypted.

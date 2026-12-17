@@ -65,3 +65,18 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Owner configures a private upload keystore and protected CI secrets
 - [ ] Signed AAB/APK verification and Google Play developer/policy review
 - [ ] Store listing, privacy policy, support and staged rollout
+
+
+## Phase 2 interaction and operations slice
+
+- [x] User-started Android on-device speech-to-text. Transcripts populate the request field and require review before submission. No online speech fallback is used.
+- [x] CameraX camera preview and explicit photo/video capture, with microphone audio disabled by default and a separate microphone permission.
+- [x] WorkManager-backed device-diagnostics job with persistent scheduling, progress, cancellation and an app-private report.
+- [x] Live Operations screen showing worker state and recent task history.
+- [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
+- [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
+- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, WorkManager recovery and process-death handling.
+- [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
+
+- [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.
+- [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.

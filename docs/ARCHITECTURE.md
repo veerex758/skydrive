@@ -62,3 +62,14 @@ This adaptive runtime is shared across supported Android devices. Device-specifi
 ## Android policy constraint
 
 No general-purpose AccessibilityService or silent screen capture is enabled. SpaceDrive does not claim to be an accessibility tool. Direct APK distribution is not a way to bypass Android or app-store restrictions. Review current Android and Play policy before extending capability scope.
+
+
+## Phase 2: user-facing device interaction and files
+
+The interaction layer adds an explicit CameraX panel, on-device speech-to-text and a WorkManager diagnostics worker. The CameraX preview is tied to the visible Live Operations screen lifecycle and is unbound when that screen closes. Photos and videos are written to the application's private files directory. Microphone audio is opt-in and disabled by default. Voice uses Android's on-device SpeechRecognizer only; recognized text is inserted for review and does not execute a plan.
+
+WorkManager currently demonstrates persistent background scheduling with a privacy-limited device-diagnostics job, progress reporting, unique-work de-duplication and cancellation. It is not yet the full durable agent task runner: plan-step checkpoints, idempotency-aware retries, resume semantics and external-action verification remain open.
+
+The private file panel manages only the app-private `files/media`, `files/operations` and `files/imported` directories. Imports require the Android document picker, stream to a temporary private file and enforce a 50 MB ceiling before an atomic rename. Export requires the user to pick the destination. Rename and delete validate the category and canonical parent directory to prevent path traversal. No broad external-storage permission is requested.
+
+Spoken summaries are user-started. SpaceDrive selects only an installed Android TTS voice that matches the device language and reports that it does not require a network connection. If no such voice is installed, spoken output is unavailable rather than silently falling back to online synthesis. Speech can be stopped from the same control.
