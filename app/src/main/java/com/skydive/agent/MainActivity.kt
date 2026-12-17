@@ -154,12 +154,14 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
         }
     ) { padding ->
         when (Destination.valueOf(selected)) {
-            Destination.ASSISTANT -> AssistantScreen(
-                Modifier.padding(padding),
-                state,
+            Destination.ASSISTANT -> SpaceDriveDashboard(
+                state = state,
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
-                onOpenModels = { selected = Destination.MODELS.name }
+                onOpenTasks = { selected = Destination.TASKS.name },
+                onOpenModels = { selected = Destination.MODELS.name },
+                onOpenActivity = { selected = Destination.ACTIVITY.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.TASKS -> TasksScreen(
                 Modifier.padding(padding),
