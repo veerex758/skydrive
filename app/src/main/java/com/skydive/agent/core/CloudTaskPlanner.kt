@@ -185,7 +185,9 @@ class CloudTaskPlanner(
     private companion object {
         const val MAX_REQUEST_CHARS = 4_000
         const val MAX_RESPONSE_BYTES = 64 * 1024
+        const val HEALTH_RESPONSE_BYTES = 8 * 1024
         const val CONNECT_TIMEOUT_MS = 10_000
+        const val HEALTH_READ_TIMEOUT_MS = 10_000
         const val READ_TIMEOUT_MS = 45_000
     }
 }
