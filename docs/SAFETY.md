@@ -29,3 +29,5 @@
 - File management is limited to SpaceDrive-owned private directories. External files enter only through an explicit Android document-picker selection.
 - Imports are streamed with a 50 MB upper bound and temporary files are removed after a failed copy. Exports require an explicit user-selected destination.
 - Rename and delete operate only on files whose canonical parent remains within an approved SpaceDrive private directory. Deletion is confirmation-gated in the UI.
+
+- Spoken responses are initiated by an explicit user tap, use only installed TTS voices marked as not requiring a network connection, and provide a stop control. If an offline voice is unavailable, SpaceDrive does not fall back to network synthesis.

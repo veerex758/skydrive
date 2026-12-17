@@ -77,3 +77,6 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
 - [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, WorkManager recovery and process-death handling.
 - [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
+
+- [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.
+- [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.

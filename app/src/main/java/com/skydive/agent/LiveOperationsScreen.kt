@@ -131,6 +131,7 @@ fun LiveOperationsScreen(
                         Text(task.state.name.replace('_', ' '), color = MaterialTheme.colorScheme.primary)
                         Text(task.plan.summary, style = MaterialTheme.typography.titleSmall)
                         Text(task.request, style = MaterialTheme.typography.bodySmall)
+                        OfflineSpeechButton(task.plan.summary + ". " + task.request)
                         task.plan.steps.forEach { step ->
                             Text(
                                 step.capability.name.replace('_', ' ') + " · " + step.status.name.replace('_', ' '),
