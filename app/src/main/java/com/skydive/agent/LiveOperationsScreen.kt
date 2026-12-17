@@ -144,6 +144,8 @@ fun LiveOperationsScreen(
         }
         Text("Camera and media", style = MaterialTheme.typography.titleMedium)
         MediaCapturePanel()
+        Text("Private files", style = MaterialTheme.typography.titleMedium)
+        PrivateFilesPanel()
         Spacer(Modifier.height(8.dp))
     }
 }

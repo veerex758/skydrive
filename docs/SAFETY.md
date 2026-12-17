@@ -26,3 +26,7 @@
 - Video microphone audio is disabled by default and requires a separate microphone permission. Closing the camera screen stops active recording.
 - Voice input is started only by the user, uses Android's on-device speech recognizer when available, and does not silently fall back to an online recognizer. The transcript is shown for review and is not executed automatically.
 - Device diagnostics collect only device model/build, RAM, supported ABIs and free app-storage facts. They exclude serial numbers, phone numbers, account identifiers, location and installed-app inventories. Reports stay in app-private storage and are not uploaded.
+
+- File management is limited to SpaceDrive-owned private directories. External files enter only through an explicit Android document-picker selection.
+- Imports are streamed with a 50 MB upper bound and temporary files are removed after a failed copy. Exports require an explicit user-selected destination.
+- Rename and delete operate only on files whose canonical parent remains within an approved SpaceDrive private directory. Deletion is confirmation-gated in the UI.

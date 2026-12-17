@@ -69,3 +69,7 @@ No general-purpose AccessibilityService or silent screen capture is enabled. Spa
 The interaction layer adds an explicit CameraX panel, on-device speech-to-text and a WorkManager diagnostics worker. The CameraX preview is bound to the visible Live Operations screen lifecycle and is unbound when that screen closes. Photos and videos are written to the application's private files directory. Microphone audio is opt-in and disabled by default. Voice uses Android's on-device SpeechRecognizer only; recognized text is inserted for review and does not execute a plan.
 
 WorkManager currently demonstrates persistent background scheduling with a privacy-limited device-diagnostics job, progress reporting, unique-work de-duplication and user cancellation. This is not yet the full durable agent task runner: plan-step checkpoints, idempotency-aware retries, resume semantics and external-action verification remain separate engineering work.
+
+## Private file management
+
+SpaceDrive's file panel manages only files under the app-private `files/media`, `files/operations` and `files/imported` directories. Imports require the Android Storage Access Framework document picker, stream to a temporary private file and enforce a 50 MB cap before an atomic rename. Export requires the user to pick the destination with the document creator. Rename and delete operations validate the category and canonical parent directory to prevent path traversal. The app does not request broad external-storage permissions or enumerate other apps' private data.

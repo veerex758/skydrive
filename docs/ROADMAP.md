@@ -75,3 +75,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - Live Operations shows the diagnostics worker state and agent task history.
 - Physical acceptance remains required for the Infinix X6525D: camera hardware, microphone permission, an offline speech language pack, media capture/playback, worker recovery after force-stop/reboot and private-file retention.
 - The broader durable agent execution engine, coding sandbox, browser automation, OAuth integrations, background capture, automatic phone control and production release are not claimed as complete by this slice.
+
+- [x] User-selected document import into SpaceDrive app-private storage with a strict 50 MB limit and safe file-name handling.
+- [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, diagnostics and imported documents.
+- [ ] Physical-device validation of document picker, interrupted imports, large file rejection, media playback and export destinations on the Infinix.
