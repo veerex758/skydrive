@@ -25,7 +25,7 @@ android {
         val configuredCloudAiUrl = providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL").orNull
             ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull
         val cloudAiUrl = configuredCloudAiUrl?.takeIf { it.isNotBlank() }
-            ?: "https://spacedrive-nine.vercel.app/api/v1/plan"
+            ?: "https://spacedrive-n8op5fxaq-victor-35bc.vercel.app/api/v1/plan"
         val cloudAiUri = runCatching { URI(cloudAiUrl) }.getOrNull()
         require(
             cloudAiUri != null &&
