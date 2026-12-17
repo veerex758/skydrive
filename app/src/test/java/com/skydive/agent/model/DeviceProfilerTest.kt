@@ -21,7 +21,7 @@ class DeviceProfilerTest {
         supportedAbis = listOf("arm64-v8a"),
         totalRamMb = 4096L,
         availableRamMb = availableRamMb,
-        appHeapClassMb = 256,
+        appHeapClassMb = 512,
         appPssMb = 120,
         freeStorageMb = freeStorageMb,
         thermalStatus = thermalStatus,
