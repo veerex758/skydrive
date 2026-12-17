@@ -11,6 +11,9 @@ import com.skydive.agent.data.SecureSettingDao
 import com.skydive.agent.data.SecureSettingEntity
 import com.skydive.agent.data.TaskDao
 import com.skydive.agent.data.TaskEntity
+import com.skydive.agent.data.SyncMetadataDao
+import com.skydive.agent.data.SyncMetadataEntity
+import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -29,11 +32,21 @@ data class AuditEvent(
     val createdAt: Long
 )
 
+data class LocalSyncChange(
+    val entityType: String,
+    val entityId: String,
+    val plaintext: String,
+    val deleted: Boolean,
+    val expectedServerVersion: Long,
+    val localUpdatedAt: Long
+)
+
 class TaskRepository(
     private val taskDao: TaskDao,
     private val noteDao: NoteDao,
     private val settingsDao: SecureSettingDao,
     private val auditDao: AuditDao,
+    private val syncMetadataDao: SyncMetadataDao,
     private val database: RoomDatabase,
     private val vault: KeystoreVault
 ) {
@@ -66,6 +79,215 @@ class TaskRepository(
             }
         }
 
+    private fun syncEntityKey(entityType: String, entityId: String) = "$entityType:$entityId"
+
+    private suspend fun markSyncDirty(
+        entityType: String,
+        entityId: String,
+        deleted: Boolean = false
+    ) {
+        val key = syncEntityKey(entityType, entityId)
+        val existing = syncMetadataDao.find(key)
+        syncMetadataDao.upsert(
+            SyncMetadataEntity(
+                entityKey = key,
+                entityType = entityType,
+                entityId = entityId,
+                serverVersion = existing?.serverVersion ?: 0L,
+                lastSyncedHash = existing?.lastSyncedHash,
+                dirty = true,
+                deleted = deleted,
+                updatedAt = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1L)
+            )
+        )
+    }
+
+    suspend fun listDirtySyncChanges(): List<LocalSyncChange> {
+        val changes = mutableListOf<LocalSyncChange>()
+        for (metadata in syncMetadataDao.findDirty()) {
+            if (metadata.deleted) {
+                changes += LocalSyncChange(
+                    entityType = metadata.entityType,
+                    entityId = metadata.entityId,
+                    plaintext = JSONObject()
+                        .put("deleted", true)
+                        .put("entity_type", metadata.entityType)
+                        .toString(),
+                    deleted = true,
+                    expectedServerVersion = metadata.serverVersion,
+                    localUpdatedAt = metadata.updatedAt
+                )
+                continue
+            }
+
+            val plaintext = when (metadata.entityType) {
+                "task" -> taskDao.findById(metadata.entityId)?.let { entity ->
+                    val task = entity.toDomain()
+                    JSONObject()
+                        .put("id", task.id)
+                        .put("request", task.request)
+                        .put("plan", PlanParser.encode(task.plan))
+                        .put("state", task.state.name)
+                        .put("plan_revision", task.planRevision)
+                        .put("approved_revision", task.approvedRevision)
+                        .put("approved_plan_hash", task.approvedPlanHash)
+                        .put("created_at", task.createdAt)
+                        .put("updated_at", task.updatedAt)
+                        .toString()
+                }
+                "note" -> noteDao.findById(metadata.entityId)?.let { note ->
+                    JSONObject()
+                        .put("id", note.id)
+                        .put("text", vault.decrypt(note.encryptedText))
+                        .put("created_at", note.createdAt)
+                        .toString()
+                }
+                else -> null
+            }
+            if (plaintext != null) {
+                changes += LocalSyncChange(
+                    entityType = metadata.entityType,
+                    entityId = metadata.entityId,
+                    plaintext = plaintext,
+                    deleted = false,
+                    expectedServerVersion = metadata.serverVersion,
+                    localUpdatedAt = metadata.updatedAt
+                )
+            }
+        }
+        return changes
+    }
+
+    suspend fun markSyncChangeUploaded(
+        entityType: String,
+        entityId: String,
+        serverVersion: Long,
+        payloadSha256: String,
+        deleted: Boolean,
+        expectedLocalUpdatedAt: Long
+    ) {
+        database.withTransaction {
+            val key = syncEntityKey(entityType, entityId)
+            val existing = syncMetadataDao.find(key) ?: return@withTransaction
+            val changedDuringUpload = existing.updatedAt != expectedLocalUpdatedAt
+            syncMetadataDao.upsert(
+                SyncMetadataEntity(
+                    entityKey = key,
+                    entityType = entityType,
+                    entityId = entityId,
+                    serverVersion = serverVersion,
+                    lastSyncedHash = payloadSha256,
+                    dirty = changedDuringUpload,
+                    deleted = if (changedDuringUpload) existing.deleted else deleted,
+                    updatedAt = existing.updatedAt
+                )
+            )
+        }
+    }
+
+    suspend fun markConflictResolvedKeepLocal(
+        entityType: String,
+        entityId: String,
+        serverVersion: Long,
+        payloadSha256: String,
+        chosenLocalPlaintext: String,
+        chosenDeleted: Boolean
+    ) {
+        database.withTransaction {
+            val key = syncEntityKey(entityType, entityId)
+            val existing = syncMetadataDao.find(key) ?: return@withTransaction
+            val currentLocal = listDirtySyncChanges().firstOrNull {
+                it.entityType == entityType && it.entityId == entityId
+            }
+            val localStillMatchesChoice = currentLocal != null &&
+                currentLocal.plaintext == chosenLocalPlaintext &&
+                currentLocal.deleted == chosenDeleted
+            syncMetadataDao.upsert(
+                SyncMetadataEntity(
+                    entityKey = key,
+                    entityType = entityType,
+                    entityId = entityId,
+                    serverVersion = serverVersion,
+                    lastSyncedHash = payloadSha256,
+                    dirty = !localStillMatchesChoice,
+                    deleted = if (localStillMatchesChoice) chosenDeleted else currentLocal?.deleted ?: existing.deleted,
+                    updatedAt = existing.updatedAt
+                )
+            )
+        }
+    }
+
+    suspend fun applyRemoteSyncChange(
+        entityType: String,
+        entityId: String,
+        plaintext: String?,
+        serverVersion: Long,
+        payloadSha256: String,
+        deleted: Boolean,
+        remoteUpdatedAt: Long,
+        forceReplaceDirty: Boolean = false
+    ): Boolean = database.withTransaction {
+        val key = syncEntityKey(entityType, entityId)
+        val currentMetadata = syncMetadataDao.find(key)
+        if (currentMetadata?.dirty == true && !forceReplaceDirty) return@withTransaction false
+
+        if (deleted) {
+            when (entityType) {
+                "task" -> taskDao.deleteById(entityId)
+                "note" -> noteDao.deleteById(entityId)
+                else -> return@withTransaction false
+            }
+        } else {
+            require(!plaintext.isNullOrBlank()) { "A remote sync payload was empty." }
+            val payload = JSONObject(plaintext)
+            when (entityType) {
+                "task" -> {
+                    require(payload.getString("id") == entityId) { "Remote task identity did not match." }
+                    val task = TaskEntity(
+                        id = entityId,
+                        encryptedRequest = vault.encrypt(payload.getString("request")),
+                        encryptedPlan = vault.encrypt(PlanParser.encode(PlanParser.decode(payload.getString("plan")))),
+                        state = TaskState.valueOf(payload.getString("state")).name,
+                        planRevision = payload.getInt("plan_revision"),
+                        approvedRevision = if (payload.isNull("approved_revision")) null else payload.optInt("approved_revision"),
+                        approvedPlanHash = payload.optString("approved_plan_hash").takeIf { it.isNotBlank() && it != "null" },
+                        createdAt = payload.getLong("created_at"),
+                        updatedAt = payload.getLong("updated_at")
+                    )
+                    taskDao.upsert(task)
+                }
+                "note" -> {
+                    require(payload.getString("id") == entityId) { "Remote note identity did not match." }
+                    noteDao.insert(
+                        NoteEntity(
+                            id = entityId,
+                            encryptedText = vault.encrypt(payload.getString("text")),
+                            createdAt = payload.getLong("created_at")
+                        )
+                    )
+                }
+                else -> return@withTransaction false
+            }
+        }
+
+        syncMetadataDao.upsert(
+            SyncMetadataEntity(
+                entityKey = key,
+                entityType = entityType,
+                entityId = entityId,
+                serverVersion = serverVersion,
+                lastSyncedHash = payloadSha256,
+                dirty = false,
+                deleted = deleted,
+                updatedAt = remoteUpdatedAt
+            )
+        )
+        true
+    }
+
+    suspend fun syncMetadataFor(entityType: String, entityId: String): SyncMetadataEntity? =
+        syncMetadataDao.find(syncEntityKey(entityType, entityId))
+
     private fun auditEvent(
         eventType: String,
         taskId: String?,
@@ -93,6 +315,7 @@ class TaskRepository(
         )
         database.withTransaction {
             taskDao.upsert(entity)
+            markSyncDirty("task", entity.id)
             auditDao.insert(
                 auditEvent(
                     eventType = "TASK_CREATED",
@@ -151,6 +374,7 @@ class TaskRepository(
         )
         database.withTransaction {
             taskDao.upsert(updated)
+            markSyncDirty("task", taskId)
             auditDao.insert(
                 auditEvent(
                     eventType = "STEP_STATUS_CHANGED",
@@ -184,6 +408,7 @@ class TaskRepository(
         )
         database.withTransaction {
             taskDao.upsert(updated)
+            markSyncDirty("task", taskId)
             auditDao.insert(
                 auditEvent(
                     eventType = "PLAN_STEP_REMOVED",
@@ -225,6 +450,7 @@ class TaskRepository(
         )
         database.withTransaction {
             taskDao.upsert(updated)
+            markSyncDirty("task", taskId)
             auditDao.insert(
                 auditEvent(
                     eventType = "STEP_APPROVED",
@@ -237,14 +463,17 @@ class TaskRepository(
     }
 
     suspend fun addLocalNote(text: String) {
+        val noteId = UUID.randomUUID().toString()
+        val createdAt = System.currentTimeMillis()
         database.withTransaction {
             noteDao.insert(
                 NoteEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = noteId,
                     encryptedText = vault.encrypt(text),
-                    createdAt = System.currentTimeMillis()
+                    createdAt = createdAt
                 )
             )
+            markSyncDirty("note", noteId)
             auditDao.insert(
                 auditEvent(
                     eventType = "PRIVATE_NOTE_SAVED",
@@ -294,6 +523,7 @@ class TaskRepository(
         }
         database.withTransaction {
             taskDao.deleteById(id)
+            markSyncDirty("task", id, deleted = true)
             auditDao.insert(
                 auditEvent(
                     eventType = "TASK_DELETED",
@@ -307,6 +537,8 @@ class TaskRepository(
 
     suspend fun clearHistory() {
         database.withTransaction {
+            taskDao.findAllForSync().forEach { markSyncDirty("task", it.id, deleted = true) }
+            noteDao.findAllForSync().forEach { markSyncDirty("note", it.id, deleted = true) }
             taskDao.deleteAll()
             noteDao.deleteAll()
             auditDao.deleteAll()
@@ -317,6 +549,9 @@ class TaskRepository(
         database.withTransaction {
             val affected = taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
             if (affected > 0) {
+                taskDao.findAllForSync()
+                    .filter { it.state == TaskState.UNCERTAIN.name }
+                    .forEach { markSyncDirty("task", it.id) }
                 auditDao.insert(
                     auditEvent(
                         eventType = "INTERRUPTED_TASKS_MARKED_UNCERTAIN",

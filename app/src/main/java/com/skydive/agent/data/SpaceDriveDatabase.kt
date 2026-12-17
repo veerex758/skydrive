@@ -54,6 +54,39 @@ data class AuditEventEntity(
     val createdAt: Long
 )
 
+@Entity(
+    tableName = "sync_metadata",
+    indices = [Index(value = ["entityType", "entityId"], unique = true)]
+)
+data class SyncMetadataEntity(
+    @PrimaryKey val entityKey: String,
+    val entityType: String,
+    val entityId: String,
+    val serverVersion: Long,
+    val lastSyncedHash: String?,
+    val dirty: Boolean,
+    val deleted: Boolean,
+    val updatedAt: Long
+)
+
+@Dao
+interface SyncMetadataDao {
+    @Query("SELECT * FROM sync_metadata WHERE dirty = 1 ORDER BY updatedAt ASC")
+    suspend fun findDirty(): List<SyncMetadataEntity>
+
+    @Query("SELECT * FROM sync_metadata ORDER BY updatedAt DESC")
+    suspend fun findAll(): List<SyncMetadataEntity>
+
+    @Query("SELECT * FROM sync_metadata WHERE entityKey = :entityKey LIMIT 1")
+    suspend fun find(entityKey: String): SyncMetadataEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(metadata: SyncMetadataEntity)
+
+    @Query("DELETE FROM sync_metadata")
+    suspend fun deleteAll()
+}
+
 @Dao
 interface AuditDao {
     @Insert
@@ -74,6 +107,9 @@ interface TaskDao {
     @Query("SELECT * FROM task_records WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): TaskEntity?
 
+    @Query("SELECT * FROM task_records")
+    suspend fun findAllForSync(): List<TaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: TaskEntity)
 
@@ -92,6 +128,15 @@ interface TaskDao {
 interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(note: NoteEntity)
+
+    @Query("SELECT * FROM local_notes WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): NoteEntity?
+
+    @Query("SELECT * FROM local_notes")
+    suspend fun findAllForSync(): List<NoteEntity>
+
+    @Query("DELETE FROM local_notes WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("SELECT * FROM local_notes ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<NoteEntity>>
@@ -114,9 +159,10 @@ interface SecureSettingDao {
         TaskEntity::class,
         NoteEntity::class,
         SecureSettingEntity::class,
-        AuditEventEntity::class
+        AuditEventEntity::class,
+        SyncMetadataEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SpaceDriveDatabase : RoomDatabase() {
@@ -124,6 +170,7 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun secureSettingDao(): SecureSettingDao
     abstract fun auditDao(): AuditDao
+    abstract fun syncMetadataDao(): SyncMetadataDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -145,6 +192,49 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sync_metadata (
+                        entityKey TEXT NOT NULL PRIMARY KEY,
+                        entityType TEXT NOT NULL,
+                        entityId TEXT NOT NULL,
+                        serverVersion INTEGER NOT NULL,
+                        lastSyncedHash TEXT,
+                        dirty INTEGER NOT NULL,
+                        deleted INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_sync_metadata_entityType_entityId " +
+                        "ON sync_metadata(entityType, entityId)"
+                )
+                database.execSQL(
+                    """
+                    INSERT OR IGNORE INTO sync_metadata(
+                        entityKey, entityType, entityId, serverVersion,
+                        lastSyncedHash, dirty, deleted, updatedAt
+                    )
+                    SELECT 'task:' || id, 'task', id, 0, NULL, 1, 0, updatedAt
+                    FROM task_records
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT OR IGNORE INTO sync_metadata(
+                        entityKey, entityType, entityId, serverVersion,
+                        lastSyncedHash, dirty, deleted, updatedAt
+                    )
+                    SELECT 'note:' || id, 'note', id, 0, NULL, 1, 0, createdAt
+                    FROM local_notes
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile private var instance: SpaceDriveDatabase? = null
 
         fun get(context: Context): SpaceDriveDatabase =
@@ -153,7 +243,7 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
                     context.applicationContext,
                     SpaceDriveDatabase::class.java,
                     "spacedrive-private.db"
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

@@ -198,7 +198,11 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onSignInAccount = viewModel::signInSupabaseAccount,
                 onSignOutAccount = viewModel::signOutSupabaseAccount,
                 onRefreshDevices = viewModel::refreshSupabaseDevices,
-                onRevokeDevice = viewModel::revokeSupabaseDevice
+                onRevokeDevice = viewModel::revokeSupabaseDevice,
+                onCreateSyncKey = viewModel::createSyncKeyRecovery,
+                onUnlockSyncKey = viewModel::unlockSyncKeyRecovery,
+                onSyncNow = viewModel::syncNow,
+                onResolveSyncConflict = viewModel::resolveSyncConflict
             )
         }
     }
@@ -771,7 +775,11 @@ private fun SettingsScreen(
     onSignInAccount: (String, String) -> Unit,
     onSignOutAccount: () -> Unit,
     onRefreshDevices: () -> Unit,
-    onRevokeDevice: (String) -> Unit
+    onRevokeDevice: (String) -> Unit,
+    onCreateSyncKey: (String) -> Unit,
+    onUnlockSyncKey: (String) -> Unit,
+    onSyncNow: () -> Unit,
+    onResolveSyncConflict: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
@@ -779,8 +787,12 @@ private fun SettingsScreen(
     var pairingCode by rememberSaveable { mutableStateOf("") }
     var accountEmail by rememberSaveable { mutableStateOf("") }
     var accountPassword by remember { mutableStateOf("") }
+    var syncRecoveryPassphrase by remember { mutableStateOf("") }
     LaunchedEffect(state.accountEmail) {
         if (!state.accountEmail.isNullOrBlank()) accountEmail = state.accountEmail
+    }
+    LaunchedEffect(state.accountUserId, state.syncKeyEnvelopeExists, state.syncKeyUnlocked) {
+        syncRecoveryPassphrase = ""
     }
     LaunchedEffect(state.cloudTokenSaved) {
         if (state.cloudTokenSaved) pairingCode = ""
@@ -842,6 +854,132 @@ private fun SettingsScreen(
                             enabled = !state.accountBusy,
                             modifier = Modifier.weight(1f)
                         ) { Text("Sign out") }
+                    }
+                    Card(
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Eyebrow("ENCRYPTED SYNC KEY")
+                            Text(
+                                if (state.syncKeyEnvelopeExists) {
+                                    "Your sync key is wrapped with a recovery passphrase. Use the same passphrase when setting up another device."
+                                } else {
+                                    "Create a recovery passphrase to protect the key used for future cross-device synchronization."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!state.syncKeyUnlocked) {
+                                OutlinedTextField(
+                                    value = syncRecoveryPassphrase,
+                                    onValueChange = { syncRecoveryPassphrase = it.take(128) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    label = {
+                                        Text(
+                                            if (state.syncKeyEnvelopeExists) "Recovery passphrase"
+                                            else "Create recovery passphrase · 12+ characters"
+                                        )
+                                    },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    enabled = !state.accountBusy
+                                )
+                                Button(
+                                    onClick = {
+                                        val passphrase = syncRecoveryPassphrase
+                                        syncRecoveryPassphrase = ""
+                                        if (state.syncKeyEnvelopeExists) onUnlockSyncKey(passphrase)
+                                        else onCreateSyncKey(passphrase)
+                                    },
+                                    enabled = !state.accountBusy &&
+                                        syncRecoveryPassphrase.length >= 12,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (state.syncKeyEnvelopeExists) "Unlock sync key" else "Create encrypted sync key")
+                                }
+                            } else {
+                                Text(
+                                    "Sync key unlocked on this device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                state.syncKeyStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "SpaceDrive never uploads this passphrase or the unwrapped key. Save the passphrase somewhere secure; it cannot be reset by SpaceDrive.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (state.syncKeyUnlocked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onSyncNow,
+                                enabled = !state.syncBusy && !state.accountBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (state.syncBusy) "Synchronizing…" else "Sync now")
+                            }
+                            if (state.syncBusy) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Text(
+                                state.syncStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.pendingSyncConflicts > 0) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (state.pendingSyncConflicts > 0) {
+                                Text(
+                                    "Some records changed on more than one device. Both encrypted versions are preserved. Choose which version to keep for each record.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                state.syncConflicts.forEach { conflict ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Column(
+                                            Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                conflict.entityType.uppercase() + " · " + conflict.entityId.take(8),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                "Local expected version " + conflict.expectedVersion +
+                                                    "; server version " + conflict.actualVersion,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { onResolveSyncConflict(conflict.id, true) },
+                                                    enabled = !state.syncBusy,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { Text("Keep this device") }
+                                                Button(
+                                                    onClick = { onResolveSyncConflict(conflict.id, false) },
+                                                    enabled = !state.syncBusy,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { Text("Use remote") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (state.accountDeviceId == null) {
                         Text(

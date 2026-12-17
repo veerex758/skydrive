@@ -7,6 +7,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -37,6 +38,32 @@ data class SupabaseSyncKeyEnvelope(
     val salt: String,
     val nonce: String,
     val wrappedKey: String
+)
+
+data class SupabaseSyncItem(
+    val entityType: String,
+    val entityId: String,
+    val version: Long,
+    val ciphertext: String,
+    val payloadSha256: String,
+    val deleted: Boolean,
+    val updatedAtMs: Long
+)
+
+data class SupabaseSyncWriteResult(
+    val status: String,
+    val version: Long?,
+    val serverVersion: Long?
+)
+
+data class SupabaseSyncConflict(
+    val id: String,
+    val entityType: String,
+    val entityId: String,
+    val expectedVersion: Long,
+    val actualVersion: Long,
+    val localCiphertext: String,
+    val createdAt: String
 )
 
 data class SupabaseAuthResult(
@@ -283,6 +310,155 @@ class SupabaseAuthClient(
             prefer = "return=minimal"
         ).map { Unit }
 
+    suspend fun writeSyncItem(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession,
+        deviceId: String,
+        entityType: String,
+        entityId: String,
+        expectedVersion: Long,
+        ciphertext: String,
+        payloadSha256: String,
+        deleted: Boolean
+    ): Result<SupabaseSyncWriteResult> {
+        if (!Regex("^[0-9a-f]{64}$").matches(payloadSha256)) {
+            return Result.failure(IllegalArgumentException("The sync payload digest is invalid."))
+        }
+        return request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_sync_write",
+            body = JSONObject()
+                .put("p_device_id", deviceId)
+                .put("p_entity_type", entityType)
+                .put("p_entity_id", entityId)
+                .put("p_expected_version", expectedVersion)
+                .put("p_ciphertext", ciphertext)
+                .put("p_payload_sha256", payloadSha256)
+                .put("p_deleted", deleted),
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof
+        ).mapCatching { payload ->
+            val status = payload.optString("status")
+            require(status in setOf("applied", "conflict")) {
+                "SpaceDrive returned an unknown sync-write result."
+            }
+            SupabaseSyncWriteResult(
+                status = status,
+                version = payload.optLong("version").takeIf { it > 0 },
+                serverVersion = payload.optLong("server_version").takeIf { it >= 0 }
+            )
+        }
+    }
+
+    suspend fun listSyncItems(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession
+    ): Result<List<SupabaseSyncItem>> = runCatching {
+        val allItems = mutableListOf<SupabaseSyncItem>()
+        val pageSize = 500
+        var offset = 0
+        while (true) {
+            val payload = request(
+                method = "GET",
+                path = "/rest/v1/spacedrive_sync_items?select=entity_type,entity_id,version,ciphertext,payload_sha256,deleted_at,updated_at" +
+                    "&order=updated_at.asc,entity_type.asc,entity_id.asc&limit=$pageSize&offset=$offset",
+                accessToken = session.accessToken,
+                deviceSessionId = deviceSession.id,
+                deviceProof = deviceSession.proof,
+                acceptArray = true
+            ).getOrThrow()
+            val rows = payload.optJSONArray("items") ?: JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                allItems += SupabaseSyncItem(
+                    entityType = row.getString("entity_type"),
+                    entityId = row.getString("entity_id"),
+                    version = row.getLong("version"),
+                    ciphertext = row.getString("ciphertext"),
+                    payloadSha256 = row.getString("payload_sha256"),
+                    deleted = !row.isNull("deleted_at"),
+                    updatedAtMs = Instant.parse(row.getString("updated_at")).toEpochMilli()
+                )
+            }
+            if (rows.length() < pageSize) break
+            offset += pageSize
+            require(offset <= 1_000_000) { "The SpaceDrive sync result exceeded the supported pagination limit." }
+        }
+        allItems
+    }
+
+    suspend fun listPendingSyncConflicts(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession
+    ): Result<List<SupabaseSyncConflict>> =
+        request(
+            method = "GET",
+            path = "/rest/v1/spacedrive_sync_conflicts?select=id,entity_type,entity_id,expected_version,actual_version,local_ciphertext,created_at" +
+                "&status=eq.pending&order=created_at.desc&limit=100",
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof,
+            acceptArray = true
+        ).mapCatching { payload ->
+            val rows = payload.optJSONArray("items") ?: JSONArray()
+            (0 until rows.length()).map { index ->
+                val row = rows.getJSONObject(index)
+                SupabaseSyncConflict(
+                    id = row.getString("id"),
+                    entityType = row.getString("entity_type"),
+                    entityId = row.getString("entity_id"),
+                    expectedVersion = row.getLong("expected_version"),
+                    actualVersion = row.getLong("actual_version"),
+                    localCiphertext = row.getString("local_ciphertext"),
+                    createdAt = row.getString("created_at")
+                )
+            }
+        }
+
+    suspend fun resolveSyncConflict(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession,
+        conflictId: String,
+        resolution: String,
+        mergedCiphertext: String? = null,
+        payloadSha256: String? = null,
+        deleted: Boolean = false
+    ): Result<Unit> {
+        require(resolution in setOf("keep_local", "keep_remote", "merged")) {
+            "Choose a supported sync conflict resolution."
+        }
+        if (resolution != "keep_remote" && !Regex("^[0-9a-f]{64}$").matches(payloadSha256.orEmpty())) {
+            return Result.failure(IllegalArgumentException("A valid encrypted payload digest is required."))
+        }
+        return request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_sync_resolve",
+            body = JSONObject()
+                .put("p_conflict_id", conflictId)
+                .put("p_resolution", resolution)
+                .put("p_merged_ciphertext", mergedCiphertext)
+                .put("p_payload_sha256", payloadSha256)
+                .put("p_deleted", deleted),
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof
+        ).map { Unit }
+    }
+
+    suspend fun closeDeviceSession(
+        session: SupabaseAccountSession,
+        deviceSession: SupabaseDeviceSession
+    ): Result<Unit> =
+        request(
+            method = "POST",
+            path = "/rest/v1/rpc/spacedrive_close_device_session",
+            body = JSONObject().put("p_session_id", deviceSession.id),
+            accessToken = session.accessToken,
+            deviceSessionId = deviceSession.id,
+            deviceProof = deviceSession.proof
+        ).map { Unit }
+
     suspend fun revokeDevice(
         session: SupabaseAccountSession,
         deviceId: String,
@@ -417,6 +593,8 @@ class SupabaseAuthClient(
                     }
                 }
                 Result.success(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 Result.failure(failure)
             } finally {
