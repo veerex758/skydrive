@@ -36,9 +36,9 @@ The Victor Supabase organization currently has two active free projects and reje
 
 ## Android account configuration
 
-The app reads two Gradle properties/environment variables at build time:
+Android uses separate Gradle properties/environment variables for Preview and Production:
 
-- SPACEDRIVE_SUPABASE_URL
-- SPACEDRIVE_SUPABASE_ANON_KEY
+- SPACEDRIVE_SUPABASE_URL_PREVIEW and SPACEDRIVE_SUPABASE_ANON_KEY_PREVIEW
+- SPACEDRIVE_SUPABASE_URL_PRODUCTION and SPACEDRIVE_SUPABASE_ANON_KEY_PRODUCTION
 
-GitHub Actions reads these from repository Variables with the same names. Both may be blank while the dedicated project is unavailable; the account UI stays disabled in that build. Configure both together after project provisioning. The Android client rejects service-role/secret keys.
+GitHub Actions reads these from repository Variables with the same names. Both URL/key pairs may be blank while the dedicated project is unavailable; the account UI stays disabled in that build. Configure Preview first and Production only after the production project is approved. The debug APK uses Preview values; the release APK uses Production values and never inherits Preview. Gradle rejects secret/service-role keys before they can be packaged.

@@ -56,7 +56,9 @@ The dedicated Supabase migration now defines a durable per-user encrypted sync s
 
 ## Environment separation and deployment evidence
 
-The Vercel spacedrive project has separate Development, Preview and Production targets for the six backend variable names:
+The Vercel spacedrive project has separate Development, Preview and Production targets for the six backend variable names. The Android debug build reads only Preview gateway/Supabase values, while the Android release build reads only Production values. When no Production endpoint is configured, cloud AI is disabled in the release APK rather than pointed at Preview. CI inspects the generated BuildConfig files to prove Preview values do not leak into release builds.
+
+The Vercel project has separate Development, Preview and Production targets for these six backend variable names:
 
 - SPACEDRIVE_RATE_LIMIT_REDIS_URL
 - SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN
@@ -68,7 +70,7 @@ The Vercel spacedrive project has separate Development, Preview and Production t
 Values are secrets and are intentionally not copied into repository files or this report.
 
 Observed verification on 17 December 2026:
-- Preview deployment spacedrive-n8op5fxaq-victor-35bc.vercel.app: GET /api/v1/health returned HTTP 200, status=ready, Redis=ready, provider configuration=present, providerRequestMade=false.
+- Latest Preview deployment spacedrive-4zp8tt65g-victor-35bc.vercel.app for the Phase 1 branch: GET /api/v1/health returned HTTP 200, status=ready, Redis=ready, provider configuration=present, providerRequestMade=false; GET /api/v1/plan returned 405 with Allow: POST.
 - Production alias spacedrive-nine.vercel.app: health route returned HTTP 404.
 - The current Production deployment was built from feature/spacedrive-device-auth, not the verified adaptive-runtime branch. It predates the health route.
 - No Production deploy, alias, domain or environment secret was changed during this audit.
