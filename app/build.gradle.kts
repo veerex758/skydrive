@@ -1,3 +1,4 @@
+import java.net.URI
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -25,7 +26,7 @@ android {
             ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull
         val cloudAiUrl = configuredCloudAiUrl?.takeIf { it.isNotBlank() }
             ?: "https://spacedrive-nine.vercel.app/api/v1/plan"
-        val cloudAiUri = runCatching { java.net.URI(cloudAiUrl) }.getOrNull()
+        val cloudAiUri = runCatching { URI(cloudAiUrl) }.getOrNull()
         require(
             cloudAiUri != null &&
                 cloudAiUri.scheme.equals("https", ignoreCase = true) &&
