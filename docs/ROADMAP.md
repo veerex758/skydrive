@@ -69,13 +69,11 @@ A task is complete only when code, tests and appropriate evidence exist.
 
 ## Phase 2 interaction and operations slice
 
-- CameraX camera preview and explicit photo/video capture are implemented in the branch. Media stays in app-private storage; microphone audio is disabled by default and requires a separate permission.
-- Voice requests use Android's on-device SpeechRecognizer only. Transcripts are inserted into the request field and still require the user to review and submit them. There is no online speech fallback.
-- A WorkManager-backed device-diagnostics job persists across process restarts, reports progress, supports cancellation and writes a privacy-limited report to app-private storage.
-- Live Operations shows the diagnostics worker state and agent task history.
-- Physical acceptance remains required for the Infinix X6525D: camera hardware, microphone permission, an offline speech language pack, media capture/playback, worker recovery after force-stop/reboot and private-file retention.
-- The broader durable agent execution engine, coding sandbox, browser automation, OAuth integrations, background capture, automatic phone control and production release are not claimed as complete by this slice.
-
-- [x] User-selected document import into SpaceDrive app-private storage with a strict 50 MB limit and safe file-name handling.
-- [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, diagnostics and imported documents.
-- [ ] Physical-device validation of document picker, interrupted imports, large file rejection, media playback and export destinations on the Infinix.
+- [x] User-started Android on-device speech-to-text. Transcripts populate the request field and require review before submission. No online speech fallback is used.
+- [x] CameraX camera preview and explicit photo/video capture, with microphone audio disabled by default and a separate microphone permission.
+- [x] WorkManager-backed device-diagnostics job with persistent scheduling, progress, cancellation and an app-private report.
+- [x] Live Operations screen showing worker state and recent task history.
+- [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
+- [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
+- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, WorkManager recovery and process-death handling.
+- [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.

@@ -8,7 +8,7 @@ class PrivateFileStoreTest {
     @Test
     fun sanitizesPathsAndKeepsOnlyTheLeafName() {
         assertEquals("report.pdf", PrivateFileStore.sanitizeFileName("../../report.pdf"))
-        assertEquals("my_file.txt", PrivateFileStore.sanitizeFileName("my/file.txt"))
+        assertEquals("file.txt", PrivateFileStore.sanitizeFileName("my/file.txt"))
     }
 
     @Test

@@ -11,7 +11,6 @@ import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.camera.view.video.AudioConfig
-import androidx.camera.view.video.ExperimentalVideo
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoRecordEvent
@@ -46,7 +45,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 
 @SuppressLint("MissingPermission")
-@OptIn(ExperimentalVideo::class)
 @Composable
 fun MediaCapturePanel() {
     val context = LocalContext.current
