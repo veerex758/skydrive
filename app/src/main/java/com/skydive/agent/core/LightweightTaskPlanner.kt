@@ -44,7 +44,7 @@ class LightweightTaskPlanner {
             lower.startsWith("search maps for ") || lower.startsWith("find on maps ") -> {
                 capability = CapabilityId.OPEN_MAPS_SEARCH
                 val query = if (lower.startsWith("search maps for ")) clean.substring(16).trim()
-                    else clean.substring(14).trim()
+                    else clean.substring(13).trim()
                 require(query.isNotBlank() && query.length <= 160) { "Add a place to search for." }
                 value = JSONObject().put("query", query).toString()
                 target = "Search Maps for: " + query
