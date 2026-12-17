@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,7 @@ import java.io.File
 
 @SuppressLint("MissingPermission")
 @Composable
-fun MediaCapturePanel() {
+fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var cameraGranted by remember {
@@ -87,6 +88,18 @@ fun MediaCapturePanel() {
         status = if (granted) "Microphone audio is enabled for video recording." else "Video recording will remain silent."
     }
 
+    LaunchedEffect(emergencyStopActive) {
+        if (emergencyStopActive) {
+            recording?.stop()
+            recording = null
+            isRecording = false
+            cameraEnabled = false
+            audioEnabled = false
+            controller.unbind()
+            status = "Emergency stop active. Camera and microphone were stopped."
+        }
+    }
+
     DisposableEffect(cameraEnabled, cameraGranted, lifecycleOwner) {
         if (cameraEnabled && cameraGranted) {
             runCatching { controller.bindToLifecycle(lifecycleOwner) }
@@ -118,8 +131,11 @@ fun MediaCapturePanel() {
             if (!cameraEnabled || !cameraGranted) {
                 Button(
                     onClick = { cameraPermission.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Enable camera") }
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !emergencyStopActive
+                ) {
+                    Text(if (emergencyStopActive) "Camera disabled by emergency stop" else "Enable camera")
+                }
             } else {
                 AndroidView(
                     factory = { viewContext ->
@@ -183,7 +199,7 @@ fun MediaCapturePanel() {
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        enabled = !isRecording
+                        enabled = !emergencyStopActive && !isRecording
                     ) { Text("Take photo") }
                     Button(
                         onClick = {
@@ -228,7 +244,8 @@ fun MediaCapturePanel() {
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = !emergencyStopActive || isRecording
                     ) { Text(if (isRecording) "Stop video" else "Record video") }
                 }
                 if (isRecording) {

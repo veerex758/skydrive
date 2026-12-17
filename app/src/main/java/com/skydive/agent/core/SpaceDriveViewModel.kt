@@ -13,9 +13,12 @@ import com.skydive.agent.model.DeviceProfile
 import com.skydive.agent.model.DeviceProfiler
 import com.skydive.agent.model.DownloadSnapshot
 import com.skydive.agent.model.ModelDownloadManager
+import com.skydive.agent.operations.BackgroundOperations
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,7 +82,10 @@ data class SpaceDriveUiState(
     val latestTaskId: String? = null,
     val darkTheme: Boolean = false,
     val deviceReport: String = "",
-    val benchmarkReport: String? = null
+    val benchmarkReport: String? = null,
+    val safetyReady: Boolean = false,
+    val emergencyStopActive: Boolean = false,
+    val safetyStatus: String = "Verifying the saved safety state before enabling operations."
 )
 
 class SpaceDriveViewModel(application: Application) : AndroidViewModel(application) {
@@ -119,11 +125,46 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var planningJob: Job? = null
     private var downloadMonitor: Job? = null
     private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
+    private val activeExecutionJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var emergencyStopLatched = false
     private val stepExecutionMutex = Mutex()
     private val cloudCredentialMutex = Mutex()
 
     init {
         refreshDeviceProfile()
+        viewModelScope.launch {
+            try {
+                val stopped = withContext(Dispatchers.IO) {
+                    val encryptedLatch = repository.loadSetting("emergency_stop_active") == "true"
+                    val localLatch = application.getSharedPreferences(
+                        "spacedrive_safety",
+                        android.content.Context.MODE_PRIVATE
+                    ).getBoolean("emergency_stop_active", false)
+                    encryptedLatch || localLatch
+                }
+                emergencyStopLatched = stopped
+                _uiState.update {
+                    it.copy(
+                        safetyReady = true,
+                        emergencyStopActive = stopped,
+                        safetyStatus = if (stopped) {
+                            "Emergency stop is active. No new agent, model or background operations can start."
+                        } else {
+                            "Safety state verified. Operations are permission-gated and user-approved."
+                        }
+                    )
+                }
+            } catch (_: Exception) {
+                emergencyStopLatched = true
+                _uiState.update {
+                    it.copy(
+                        safetyReady = false,
+                        emergencyStopActive = true,
+                        safetyStatus = "Safety state could not be verified. SpaceDrive is locked until the local safety store is readable."
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             repository.markInterruptedTasks()
             repository.observeTasks().collect { tasks ->
@@ -204,7 +245,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun downloadModel() {
-        if (_uiState.value.modelBusy) return
+        if (blockIfStopped() || _uiState.value.modelBusy) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(modelBusy = true, modelStatus = "Checking storage before download…", planningError = null)
@@ -230,7 +271,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun importModel(uri: Uri) {
-        if (_uiState.value.modelBusy || _uiState.value.modelInstalled) return
+        if (blockIfStopped() || _uiState.value.modelBusy || _uiState.value.modelInstalled) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(modelBusy = true, modelStatus = "Importing existing model and verifying SHA-256…", planningError = null)
@@ -356,7 +397,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadModel() {
-        if (_uiState.value.modelBusy || _uiState.value.modelLoaded) return
+        if (blockIfStopped() || _uiState.value.modelBusy || _uiState.value.modelLoaded) return
         viewModelScope.launch {
             _uiState.update { it.copy(modelBusy = true, modelStatus = "Checking device resources…") }
             val profile = withContext(Dispatchers.IO) {
@@ -576,8 +617,108 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         else -> -1
     }
 
+    private fun blockIfStopped(): Boolean {
+        val state = _uiState.value
+        if (EmergencyStopPolicy.blocksOperations(
+                safetyStateReady = state.safetyReady,
+                emergencyStopActive = emergencyStopLatched || state.emergencyStopActive
+            )
+        ) {
+            val message = if (!state.safetyReady) {
+                "Operations are locked because SpaceDrive could not verify its saved safety state."
+            } else {
+                "Emergency stop is active. Resume operations from the safety bar before starting new work."
+            }
+            _uiState.update { it.copy(planningError = message) }
+            return true
+        }
+        return false
+    }
+
+    fun activateEmergencyStop() {
+        if (!emergencyStopLatched) {
+            emergencyStopLatched = true
+            _uiState.update {
+                it.copy(
+                    emergencyStopActive = true,
+                    safetyStatus = "Emergency stop is active. Cancelling agent work, model downloads and managed background jobs."
+                )
+            }
+        } else {
+            return
+        }
+
+        planningJob?.cancel(CancellationException("Emergency stop activated."))
+        localModel.cancelCurrentGeneration()
+        activeExecutionJobs.values.toList().forEach {
+            it.cancel(CancellationException("Emergency stop activated."))
+        }
+        downloadMonitor?.cancel()
+        val downloadId = _uiState.value.downloadId ?: downloads.currentDownloadId()
+        BackgroundOperations.cancelAllOperations(application)
+
+        viewModelScope.launch {
+            val persisted = withContext(Dispatchers.IO) {
+                val preferenceSaved = runCatching {
+                    application.getSharedPreferences(
+                        "spacedrive_safety",
+                        android.content.Context.MODE_PRIVATE
+                    ).edit().putBoolean("emergency_stop_active", true).commit()
+                }.getOrDefault(false)
+                val databaseSaved = runCatching {
+                    repository.saveSetting("emergency_stop_active", "true")
+                }.isSuccess
+                downloadId?.let { runCatching { downloads.cancelDownload(it) } }
+                preferenceSaved || databaseSaved
+            }
+            _uiState.update {
+                it.copy(
+                    planning = false,
+                    modelBusy = false,
+                    downloadId = null,
+                    downloadProgress = 0,
+                    safetyStatus = if (persisted) {
+                        "Emergency stop is active and saved. Running work was cancelled; interrupted actions require review."
+                    } else {
+                        "Emergency stop is active for this session, but its saved latch could not be confirmed. Keep the app open and do not resume."
+                    }
+                )
+            }
+        }
+    }
+
+    fun resumeOperations() {
+        if (!emergencyStopLatched || !_uiState.value.safetyReady) return
+        viewModelScope.launch {
+            val cleared = withContext(Dispatchers.IO) {
+                val preferenceCleared = application.getSharedPreferences(
+                    "spacedrive_safety",
+                    android.content.Context.MODE_PRIVATE
+                ).edit().putBoolean("emergency_stop_active", false).commit()
+                repository.saveSetting("emergency_stop_active", "false")
+                preferenceCleared
+            }
+            if (cleared) {
+                emergencyStopLatched = false
+                _uiState.update {
+                    it.copy(
+                        emergencyStopActive = false,
+                        safetyStatus = "Safety state verified. New work may start after normal permission and approval checks."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        emergencyStopActive = true,
+                        safetyStatus = "The emergency-stop latch could not be cleared durably. Operations remain blocked."
+                    )
+                }
+            }
+        }
+    }
+
     fun planTask(request: String) {
-        if (_uiState.value.planning) return
+        if (blockIfStopped() || _uiState.value.planning) return
         planningJob?.cancel()
         planningJob = viewModelScope.launch {
             _uiState.update { it.copy(planning = true, planningError = null) }
@@ -607,6 +748,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val result = planner.createPlan(request, preferences)
             result.fold(
                 onSuccess = { plan ->
+                    if (blockIfStopped()) return@fold
                     val saved = withContext(Dispatchers.IO) { repository.create(request.trim(), plan) }
                     _uiState.update {
                         it.copy(planning = false, latestTaskId = saved.id, planningError = null)
@@ -628,13 +770,16 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun approveAndExecute(taskId: String, stepId: String) {
+        if (blockIfStopped()) return
+
         // A rapid double-tap must not enqueue the same side effect twice.
         val executionKey = "$taskId:$stepId"
         if (!activeStepExecutions.add(executionKey)) return
 
-        viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 stepExecutionMutex.withLock {
+                    if (blockIfStopped()) return@withLock
                     val record = withContext(Dispatchers.IO) { repository.get(taskId) }
                         ?: error("Task no longer exists.")
                     val step = record.plan.steps.firstOrNull { it.id == stepId }
@@ -654,6 +799,18 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     val approved = withContext(Dispatchers.IO) { repository.approveStep(taskId, stepId) }
                         ?: error("The step could not be approved.")
                     val approvedStep = approved.plan.steps.first { it.id == stepId }
+
+                    if (blockIfStopped()) {
+                        withContext(Dispatchers.IO) {
+                            repository.interruptActiveStep(
+                                taskId,
+                                stepId,
+                                "Emergency stop activated before the action was attempted; review is required."
+                            )
+                        }
+                        return@withLock
+                    }
+
                     withContext(Dispatchers.IO) {
                         repository.setStepStatus(
                             taskId,
@@ -662,19 +819,45 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                             "User approved this exact step."
                         )
                     }
+
+                    // Once ATTEMPTED is persisted, cancellation is conservatively recorded
+                    // as uncertain; SpaceDrive must never blindly replay a side effect.
+                    if (blockIfStopped()) {
+                        withContext(Dispatchers.IO) {
+                            repository.interruptActiveStep(
+                                taskId,
+                                stepId,
+                                "Emergency stop activated. The action outcome requires review."
+                            )
+                        }
+                        return@withLock
+                    }
+
                     val outcome = executor.execute(approvedStep)
                     withContext(Dispatchers.IO) {
                         repository.setStepStatus(taskId, stepId, outcome.status, outcome.message)
                     }
                 }
             } catch (cancelled: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching {
+                        repository.interruptActiveStep(
+                            taskId,
+                            stepId,
+                            "Execution was interrupted. Confirm the outcome before attempting the action again."
+                        )
+                    }
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 _uiState.update { it.copy(planningError = failure.message ?: "Action was not completed.") }
             } finally {
+                activeExecutionJobs.remove(executionKey)
                 activeStepExecutions.remove(executionKey)
             }
         }
+        activeExecutionJobs[executionKey] = job
+        job.start()
     }
 
     fun rejectStep(taskId: String, stepId: String) {

@@ -34,7 +34,8 @@ import com.skydive.agent.operations.DeviceDiagnosticsWorker
 @Composable
 fun LiveOperationsScreen(
     modifier: Modifier,
-    tasks: List<TaskRecord>
+    tasks: List<TaskRecord>,
+    emergencyStopActive: Boolean = false
 ) {
     val context = LocalContext.current
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -144,7 +145,7 @@ fun LiveOperationsScreen(
             }
         }
         Text("Camera and media", style = MaterialTheme.typography.titleMedium)
-        MediaCapturePanel()
+        MediaCapturePanel(emergencyStopActive = emergencyStopActive)
         Text("Private files", style = MaterialTheme.typography.titleMedium)
         PrivateFilesPanel()
         Spacer(Modifier.height(8.dp))

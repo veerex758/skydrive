@@ -116,6 +116,42 @@ private enum class Destination(val label: String, val icon: ImageVector) {
 }
 
 @Composable
+private fun EmergencyStopBar(
+    state: SpaceDriveUiState,
+    onStop: () -> Unit,
+    onResume: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End
+    ) {
+        when {
+            !state.safetyReady -> {
+                Text(
+                    state.safetyStatus,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            state.emergencyStopActive -> {
+                Text(
+                    state.safetyStatus,
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                TextButton(onClick = onResume) { Text("Resume") }
+            }
+            else -> {
+                TextButton(onClick = onStop) { Text("Emergency stop") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiState) {
     val context = LocalContext.current
     var onboardingComplete by rememberSaveable {
@@ -137,6 +173,13 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            EmergencyStopBar(
+                state = state,
+                onStop = viewModel::activateEmergencyStop,
+                onResume = viewModel::resumeOperations
+            )
+        },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Destination.values().forEach { destination ->
@@ -185,7 +228,11 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onImport = viewModel::importModel,
                 onRefresh = viewModel::refreshDeviceProfile
             )
-            Destination.LIVE -> LiveOperationsScreen(Modifier.padding(padding), state.tasks)
+            Destination.LIVE -> LiveOperationsScreen(
+                Modifier.padding(padding),
+                state.tasks,
+                emergencyStopActive = state.emergencyStopActive
+            )
             Destination.ACTIVITY -> ActivityScreen(
                 Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
             )

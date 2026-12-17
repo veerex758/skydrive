@@ -386,6 +386,59 @@ class TaskRepository(
         return updated.toDomain()
     }
 
+    /**
+     * Reconciles a step when execution is interrupted.
+     * An approved-but-not-attempted step is returned to review; an attempted
+     * step becomes UNKNOWN because an external side effect may already have happened.
+     */
+    suspend fun interruptActiveStep(
+        taskId: String,
+        stepId: String,
+        reason: String
+    ): TaskRecord? {
+        val entity = taskDao.findById(taskId) ?: return null
+        val current = entity.toDomain()
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val nextStatus = when (matchingStep.status) {
+            StepStatus.APPROVED -> StepStatus.AWAITING_APPROVAL
+            StepStatus.ATTEMPTED -> StepStatus.UNKNOWN
+            else -> return current
+        }
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { step ->
+                if (step.id == stepId) step.copy(status = nextStatus, resultMessage = reason) else step
+            }
+        )
+        val nextTaskState = if (nextStatus == StepStatus.UNKNOWN) {
+            TaskState.UNCERTAIN
+        } else {
+            TaskState.NEEDS_REVIEW
+        }
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+            state = nextTaskState.name,
+            approvedRevision = null,
+            approvedPlanHash = null,
+            updatedAt = System.currentTimeMillis()
+        )
+        database.withTransaction {
+            taskDao.upsert(updated)
+            markSyncDirty("task", taskId)
+            auditDao.insert(
+                auditEvent(
+                    eventType = if (nextStatus == StepStatus.UNKNOWN) {
+                        "STEP_INTERRUPTED_UNCERTAIN"
+                    } else {
+                        "STEP_APPROVAL_REVOKED"
+                    },
+                    taskId = taskId,
+                    details = "stepId=$stepId;status=${nextStatus.name};reason=${reason.take(240)}"
+                )
+            )
+        }
+        return updated.toDomain()
+    }
+
     suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
@@ -486,18 +539,19 @@ class TaskRepository(
 
     suspend fun saveSetting(key: String, value: String) {
         val setting = SecureSettingEntity(key, vault.encrypt(value), System.currentTimeMillis())
-        if (key == "cloud_ai_enabled" || key == "ai_routing_mode") {
+        if (key == "cloud_ai_enabled" || key == "ai_routing_mode" || key == "emergency_stop_active") {
             database.withTransaction {
                 settingsDao.upsert(setting)
+                val eventType = when (key) {
+                    "cloud_ai_enabled" -> "CLOUD_AI_CONSENT_UPDATED"
+                    "ai_routing_mode" -> "AI_ROUTING_PREFERENCE_UPDATED"
+                    else -> if (value == "true") "EMERGENCY_STOP_ACTIVATED" else "EMERGENCY_STOP_CLEARED"
+                }
                 auditDao.insert(
                     auditEvent(
-                        eventType = if (key == "cloud_ai_enabled") {
-                            "CLOUD_AI_CONSENT_UPDATED"
-                        } else {
-                            "AI_ROUTING_PREFERENCE_UPDATED"
-                        },
+                        eventType = eventType,
                         taskId = null,
-                        details = "$key=$value"
+                        details = if (key == "emergency_stop_active") "active=$value" else "$key=$value"
                     )
                 )
             }
