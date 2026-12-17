@@ -1,6 +1,7 @@
 package com.skydive.agent.core
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.skydive.agent.BuildConfig
@@ -161,6 +162,40 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     return@launch
                 }
             watchDownload(id)
+        }
+    }
+
+    fun importModel(uri: Uri) {
+        if (_uiState.value.modelBusy || _uiState.value.modelInstalled) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(modelBusy = true, modelStatus = "Importing existing model and verifying SHA-256…", planningError = null)
+            }
+            val result = downloads.importModel(uri)
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = true,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            downloadId = null,
+                            downloadProgress = 0,
+                            modelStatus = "Existing model imported into private storage and SHA-256 verified. No model download was used."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            modelInstalled = false,
+                            modelLoaded = false,
+                            modelBusy = false,
+                            modelStatus = failure.message ?: "The selected model could not be imported."
+                        )
+                    }
+                }
+            )
         }
     }
 
