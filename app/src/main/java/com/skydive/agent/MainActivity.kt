@@ -1,4 +1,4 @@
-package com.spacedrive.agent
+package com.skydive.agent
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -59,17 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import com.spacedrive.agent.core.AiRoutingMode
-import com.spacedrive.agent.core.CapabilityId
-import com.spacedrive.agent.core.PlanParser
-import com.spacedrive.agent.core.PlanStep
-import com.spacedrive.agent.core.PrivateNote
-import com.spacedrive.agent.core.RiskLevel
-import com.spacedrive.agent.core.SpaceDriveUiState
-import com.spacedrive.agent.core.SpaceDriveViewModel
-import com.spacedrive.agent.core.StepStatus
-import com.spacedrive.agent.core.TaskRecord
-import com.spacedrive.agent.ui.theme.SpaceDriveTheme
+import com.skydive.agent.core.AiRoutingMode
+import com.skydive.agent.core.CapabilityId
+import com.skydive.agent.core.PlanParser
+import com.skydive.agent.core.PlanStep
+import com.skydive.agent.core.PrivateNote
+import com.skydive.agent.core.RiskLevel
+import com.skydive.agent.core.SpaceDriveUiState
+import com.skydive.agent.core.SpaceDriveViewModel
+import com.skydive.agent.core.StepStatus
+import com.skydive.agent.core.TaskRecord
+import com.skydive.agent.ui.theme.SpaceDriveTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
