@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -163,6 +165,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onUnload = viewModel::unloadModel,
                 onBenchmark = viewModel::runBenchmark,
                 onRemove = viewModel::removeModel,
+                onImport = viewModel::importModel,
                 onRefresh = viewModel::refreshDeviceProfile
             )
             Destination.ACTIVITY -> ActivityScreen(
@@ -498,9 +501,14 @@ private fun ModelsScreen(
     onUnload: () -> Unit,
     onBenchmark: () -> Unit,
     onRemove: () -> Unit,
+    onImport: (Uri) -> Unit,
     onRefresh: () -> Unit
 ) {
     var confirmDownload by remember { mutableStateOf(false) }
+    val modelPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { selectedUri -> selectedUri?.let(onImport) }
+    )
     var confirmRemove by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -539,6 +547,17 @@ private fun ModelsScreen(
                 enabled = !state.modelBusy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Download local model · ~343 MB") }
+            OutlinedButton(
+                onClick = { modelPicker.launch(arrayOf("*/*")) },
+                enabled = !state.modelBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Import existing model · no data download") }
+            Text(
+                "Choose an existing Qwen3 .litertlm file from Downloads or shared storage. " +
+                    "SpaceDrive copies it into private storage and verifies its SHA-256 before use.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (state.downloadId != null) {
             OutlinedButton(onClick = onCancelDownload, modifier = Modifier.fillMaxWidth()) {
@@ -589,9 +608,9 @@ private fun ModelsScreen(
             }
         }
         Text(
-            "The full Qwen3 model is loaded only when measured free RAM and Android app memory class meet its conservative compatibility profile. " +
-                "If this phone is below that profile, SpaceDrive switches to a lightweight rule-based assistant for simple supported tasks. " +
-                "It does not pretend that the lightweight fallback is a generative AI model.",
+            "The full Qwen3 model is loaded only when live Android memory, a model-specific weights and KV-cache estimate, storage and thermal checks show safe headroom. " +
+                "The Android app heap class is shown for diagnostics but is not used as a hard compatibility gate. " +
+                "If resources are insufficient, SpaceDrive keeps its lightweight rule-based assistant available; it does not pretend that fallback is a generative AI model.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
