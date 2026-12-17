@@ -238,7 +238,11 @@ private fun OnboardingScreen(onContinue: () -> Unit) {
         )
         InfoRow(
             "Supported boundaries",
-            "SpaceDrive prepares selected Android handoffs and private notes. It does not silently tap through apps, send messages, place calls, make payments or enter credentials."
+            "SpaceDrive prepares approved Android handoffs, private notes, voice requests and visible camera capture. It does not silently tap through apps, send messages, place calls, make payments or enter credentials."
+        )
+        InfoRow(
+            "Camera, microphone and files",
+            "Camera access is requested only when you enable the visible camera. Microphone access is requested for on-device voice input or when you separately enable video audio. Video audio is off by default. Photos, videos and imported files stay in SpaceDrive's private app storage unless you export them."
         )
         InfoRow(
             "Network access",
@@ -1203,15 +1207,15 @@ private fun SettingsScreen(
         )
         InfoRow(
             "Sensitive permissions",
-            "No AccessibilityService, phone-call, contacts, calendar, SMS, notification-reading, microphone or screen-capture permission is requested. Email, calendar, alarm and Maps actions open official apps for your review."
+            "Camera and microphone are requested only when you start those features. Microphone audio for video is off by default. No AccessibilityService, phone-call, contacts, calendar, SMS, notification-reading or screen-capture permission is requested. Email, calendar, alarm and Maps actions open official apps for your review."
         )
         InfoRow(
             "Supported actions",
-            "Open Android Settings, prepare the dialer without calling, open HTTPS links, and save private local notes."
+            "Open Android Settings, prepare the dialer without calling, open HTTPS links, save private notes, enter voice requests and capture photos or videos while the camera screen is visible."
         )
         InfoRow(
             "App data",
-            "Task requests, plans, notes, settings and device credentials are encrypted with AES-GCM using Android Keystore."
+            "Task requests, plans, notes, settings and device credentials are encrypted with Android Keystore AES-GCM. Photos, videos, diagnostics and imported files are kept in app-private storage; they are not included in the encrypted Room database."
         )
         OutlinedButton(onClick = { showPermissions = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Review permissions")
@@ -1230,7 +1234,7 @@ private fun SettingsScreen(
             Text("Clear task and note history")
         }
         Text(
-            "Version 0.4.0 · SpaceDrive for Android",
+            "Version 0.4.2 · SpaceDrive for Android",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1243,6 +1247,12 @@ private fun SettingsScreen(
         val networkStateGranted = context.packageManager.checkPermission(
             android.Manifest.permission.ACCESS_NETWORK_STATE, context.packageName
         ) == PackageManager.PERMISSION_GRANTED
+        val cameraGranted = context.checkSelfPermission(
+            android.Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        val microphoneGranted = context.checkSelfPermission(
+            android.Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
         AlertDialog(
             onDismissRequest = { showPermissions = false },
             title = { Text("Permission centre") },
@@ -1251,7 +1261,7 @@ private fun SettingsScreen(
                     Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("SpaceDrive requests two normal Android permissions. Neither opens a runtime permission prompt.")
+                    Text("Network permissions are normal install-time permissions. Camera and microphone are dangerous runtime permissions and are requested only when you start the related feature.")
                     PermissionStatusCard(
                         "Internet", internetGranted,
                         "Downloads the local model after you start a download, and sends task text to cloud AI only after you enable cloud processing.",
@@ -1262,7 +1272,17 @@ private fun SettingsScreen(
                         "Checks whether the current connection has validated internet access so SpaceDrive can report offline status accurately.",
                         "This is also a normal install-time permission. Use Android app settings to review available network controls."
                     )
-                    Text("No contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions are requested.")
+                    PermissionStatusCard(
+                        "Camera", cameraGranted,
+                        "Enables the visible CameraX preview and user-started photo/video capture in Live Operations.",
+                        "You can revoke camera access from Android Settings → Apps → SpaceDrive → Permissions. The camera remains off until you tap Enable camera."
+                    )
+                    PermissionStatusCard(
+                        "Microphone", microphoneGranted,
+                        "Used only after you request on-device voice input or separately enable audio for video recording. Video audio is off by default.",
+                        "You can revoke microphone access from Android Settings → Apps → SpaceDrive → Permissions. Without it, typed requests and silent video remain available."
+                    )
+                    Text("SpaceDrive does not request contacts, SMS, phone-call, notification-reading, AccessibilityService or screen-capture permissions. File import/export uses Android's document picker and does not require broad storage access.")
                 }
             },
             confirmButton = {
