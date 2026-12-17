@@ -9,6 +9,23 @@ import java.net.URI
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
+internal object PairingCodeRules {
+    private val pattern = Regex("^[A-Za-z0-9_-]{32,64}$")
+
+    fun isValid(value: String): Boolean = pattern.matches(value.trim())
+
+    fun validationMessage(value: String): String? {
+        val code = value.trim()
+        if (code.isEmpty()) return null
+        return when {
+            code.length < 32 -> "This code is too short. A valid SpaceDrive pairing code has 32–64 characters."
+            code.length > 64 -> "This code is too long. A valid SpaceDrive pairing code has 32–64 characters."
+            !pattern.matches(code) -> "Use only letters, numbers, hyphens and underscores in the pairing code."
+            else -> null
+        }
+    }
+}
+
 data class CloudCredentials(
     val accessToken: String,
     val refreshToken: String,
@@ -77,8 +94,8 @@ class CloudAuthClient(private val planEndpoint: String) {
         deviceName: String
     ): Result<CloudCredentials> {
         val code = pairingCode.trim()
-        if (code.length !in 32..64 || !code.matches(Regex("[A-Za-z0-9_-]+"))) {
-            return Result.failure(IllegalArgumentException("Enter a valid one-time pairing code."))
+        if (!PairingCodeRules.isValid(code)) {
+            return Result.failure(IllegalArgumentException("Enter a valid one-time pairing code (32–64 characters)."))
         }
         val payload = JSONObject()
             .put("pairing_code", code)
