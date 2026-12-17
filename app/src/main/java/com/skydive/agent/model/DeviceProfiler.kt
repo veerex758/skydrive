@@ -18,8 +18,13 @@ data class DeviceProfile(
     val androidVersion: String,
     val sdkInt: Int,
     val supportedAbis: List<String>,
+    val processorCount: Int,
+    val is64BitRuntime: Boolean,
+    val isLowRamDevice: Boolean,
     val totalRamMb: Long,
     val availableRamMb: Long,
+    val systemLowMemory: Boolean,
+    val androidLowMemoryThresholdMb: Long,
     val appHeapClassMb: Int,
     val appPssMb: Int,
     val freeStorageMb: Long,
@@ -27,32 +32,49 @@ data class DeviceProfile(
     val batteryPercent: Int,
     val acceleratorStatus: String
 ) {
-    fun asReport(): String = buildString {
-        appendLine("SpaceDrive device profile")
-        appendLine("Device: " + manufacturer + " " + model)
-        appendLine("SoC manufacturer: " + socManufacturer)
-        appendLine("SoC model: " + socModel)
-        appendLine("Hardware: " + hardware)
-        appendLine("System build: " + systemBuild)
-        appendLine("Android: " + androidVersion + " (API " + sdkInt + ")")
-        appendLine("ABIs: " + supportedAbis.joinToString())
-        appendLine("Total RAM: " + totalRamMb + " MB")
-        appendLine("Available RAM: " + availableRamMb + " MB")
-        appendLine("App heap class: " + appHeapClassMb + " MB")
-        appendLine("App PSS: " + appPssMb + " MB")
-        appendLine("Free app data storage: " + freeStorageMb + " MB")
-        appendLine("Thermal status: " + thermalStatus)
-        appendLine("Battery level: " + if (batteryPercent >= 0) "$batteryPercent%" else "unavailable")
-        appendLine("Accelerators: " + acceleratorStatus)
+    fun asReport(): String {
+        val selection = DeviceProfiler.runtimeSelection(this)
+        return buildString {
+            appendLine("SpaceDrive device profile")
+            appendLine("Device: " + manufacturer + " " + model)
+            appendLine("SoC manufacturer: " + socManufacturer)
+            appendLine("SoC model: " + socModel)
+            appendLine("Hardware: " + hardware)
+            appendLine("System build: " + systemBuild)
+            appendLine("Android: " + androidVersion + " (API " + sdkInt + ")")
+            appendLine("ABIs: " + supportedAbis.joinToString())
+            appendLine("CPU cores reported: " + processorCount)
+            appendLine("64-bit runtime: " + is64BitRuntime)
+            appendLine("Android low-RAM device flag: " + isLowRamDevice)
+            appendLine("Total physical RAM: " + totalRamMb + " MB")
+            appendLine("Available physical RAM: " + availableRamMb + " MB")
+            appendLine("Android low-memory state: " + systemLowMemory)
+            appendLine("Android low-memory threshold: " + androidLowMemoryThresholdMb + " MB")
+            appendLine("App heap class (diagnostic only): " + appHeapClassMb + " MB")
+            appendLine("App PSS: " + appPssMb + " MB")
+            appendLine("Free app data storage: " + freeStorageMb + " MB")
+            appendLine("Thermal status: " + thermalStatus)
+            appendLine("Battery level: " + if (batteryPercent >= 0) "$batteryPercent%" else "unavailable")
+            appendLine("Accelerators: " + acceleratorStatus)
+            appendLine("Adaptive runtime tier: " + selection.tier.name)
+            selection.contextTokens?.let { appendLine("Selected Qwen3 context: " + it + " tokens") }
+            selection.budget?.let { budget ->
+                appendLine("Estimated model weights: " + budget.modelWeightsMb + " MB")
+                appendLine("Estimated KV cache: " + budget.kvCacheMb + " MB")
+                appendLine("Estimated inference buffers: " + budget.inferenceBuffersMb + " MB")
+                appendLine("Estimated LiteRT-LM overhead: " + budget.runtimeOverheadMb + " MB")
+                appendLine("Additional safety margin: " + budget.safetyMarginMb + " MB")
+                appendLine("Android/system reserve: " + budget.androidReserveMb + " MB")
+                appendLine("Required available RAM: " + budget.requiredAvailableRamMb + " MB")
+            }
+            appendLine("Runtime decision: " + selection.reason)
+            appendLine("MemFusion/virtual RAM is not counted as physical inference memory.")
+            appendLine("These estimates must be validated with real-device benchmarks.")
+        }
     }
 }
 
 object DeviceProfiler {
-    // The selected Qwen3 0.6B INT4 export has shown roughly 1.9–2.1 GiB
-    // peak RSS in published tests on other phones. This is a conservative
-    // preflight threshold, not proof that this device can run the model.
-    const val MINIMUM_FREE_RAM_FOR_MODEL_MB = 2200L
-    const val MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB = 512
     const val MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB = 800L
     const val MINIMUM_FREE_STORAGE_FOR_LOAD_MB = 200L
 
@@ -85,7 +107,7 @@ object DeviceProfiler {
             "Unavailable (requires Android 12 or newer)"
         }
         val socModel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Build.SOC_MODEL.orEmpty().ifBlank { "Unavailable" }
+            Build.SOC_MODEL.orEmpty().ifBlank { "Unavailable (requires Android 12 or newer)" }
         } else {
             "Unavailable (requires Android 12 or newer)"
         }
@@ -100,18 +122,32 @@ object DeviceProfiler {
             androidVersion = Build.VERSION.RELEASE.orEmpty(),
             sdkInt = Build.VERSION.SDK_INT,
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
+            processorCount = Runtime.getRuntime().availableProcessors(),
+            is64BitRuntime = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty(),
+            isLowRamDevice = manager.isLowRamDevice,
             totalRamMb = memory.totalMem / (1024 * 1024),
             availableRamMb = memory.availMem / (1024 * 1024),
+            systemLowMemory = memory.lowMemory,
+            androidLowMemoryThresholdMb = memory.threshold / (1024 * 1024),
             appHeapClassMb = manager.memoryClass,
             appPssMb = pss,
             freeStorageMb = storage / (1024 * 1024),
             thermalStatus = thermalStatus,
             batteryPercent = batteryPercent,
-            // This app build explicitly selects LiteRT-LM's CPU backend.
-            // It does not query NPU/GPU driver or NNAPI device availability yet.
+            // LiteRT-LM is configured for CPU. Native hardware acceleration is not assumed.
             acceleratorStatus = "Not probed; LiteRT-LM is configured for CPU inference."
         )
     }
+
+    fun runtimeSelection(profile: DeviceProfile): RuntimeModelSelection =
+        AdaptiveRuntimeSelector.select(
+            totalRamMb = profile.totalRamMb,
+            availableRamMb = profile.availableRamMb,
+            androidLowMemoryThresholdMb = profile.androidLowMemoryThresholdMb,
+            systemLowMemory = profile.systemLowMemory,
+            thermalStatus = profile.thermalStatus,
+            freeStorageMb = profile.freeStorageMb
+        )
 
     fun modelDownloadBlockReason(profile: DeviceProfile): String? {
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB) {
@@ -123,22 +159,9 @@ object DeviceProfiler {
     }
 
     fun modelLoadBlockReason(profile: DeviceProfile): String? {
-        if (profile.appHeapClassMb < MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB) {
-            return "This device reports an Android app memory class of " + profile.appHeapClassMb +
-                " MB. The current Qwen3 runtime profile requires a device class of at least " +
-                MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB + " MB. SpaceDrive will use lightweight mode instead."
-        }
-        if (profile.availableRamMb < MINIMUM_FREE_RAM_FOR_MODEL_MB) {
-            return "SpaceDrive measured " + profile.availableRamMb +
-                " MB available RAM. Model loading is blocked below " +
-                MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk. SpaceDrive will use lightweight mode instead."
-        }
-        if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_LOAD_MB) {
-            return "At least " + MINIMUM_FREE_STORAGE_FOR_LOAD_MB +
-                " MB free storage is required for runtime cache."
-        }
-        if (profile.thermalStatus in setOf("SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")) {
-            return "The device is too hot to safely load the local model. Let it cool, then refresh diagnostics."
+        val selection = runtimeSelection(profile)
+        if (!selection.supportsGenerativeLocalModel) {
+            return selection.reason
         }
         return null
     }
