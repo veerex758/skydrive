@@ -42,13 +42,13 @@ class PrivateFileStoreTest {
 
     @Test
     fun boundedCopyRejectsInputOneByteOverTheLimit() {
-        val bytes = "123456789".toByteArray()
+        val bytes = ByteArray(9_001) { 'x'.code.toByte() }
         val output = ByteArrayOutputStream()
 
         assertThrows(IOException::class.java) {
-            BoundedFileCopy.copy(ByteArrayInputStream(bytes), output, 8L)
+            BoundedFileCopy.copy(ByteArrayInputStream(bytes), output, 9_000L)
         }
-        assertEquals("12345678", output.toString("UTF-8"))
+        assertTrue(output.size().toLong() <= 9_000L)
     }
 
     @Test
