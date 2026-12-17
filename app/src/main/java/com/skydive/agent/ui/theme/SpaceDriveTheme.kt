@@ -7,17 +7,17 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val CarbonInk = Color(0xFF071321)
-private val Graphite = Color(0xFF0D1D30)
-private val Slate = Color(0xFF18304A)
+private val CarbonInk = Color(0xFF171A1C)
+private val Graphite = Color(0xFF272F32)
+private val Slate = Color(0xFF3C484C)
 private val WarmBone = Color(0xFFF2F0E9)
 private val Paper = Color(0xFFFBFAF7)
-private val FieldGreen = Color(0xFF246FE5)
-private val SoftFieldGreen = Color(0xFF64A4FF)
-private val BurnishedCopper = Color(0xFF36C8F4)
-private val SoftCopper = Color(0xFF73DFFF)
-private val Mist = Color(0xFF9CB0C7)
-private val Brick = Color(0xFFD96C79)
+private val FieldGreen = Color(0xFF315B4A)
+private val SoftFieldGreen = Color(0xFF9ABBA8)
+private val BurnishedCopper = Color(0xFFB5794C)
+private val SoftCopper = Color(0xFFD2A17C)
+private val Mist = Color(0xFFDDE2DE)
+private val Brick = Color(0xFFA94D46)
 
 private val LightColors = lightColorScheme(
     primary = FieldGreen, onPrimary = WarmBone,
@@ -30,10 +30,10 @@ private val LightColors = lightColorScheme(
 private val DarkColors = darkColorScheme(
     primary = SoftFieldGreen, onPrimary = CarbonInk,
     secondary = SoftCopper, onSecondary = CarbonInk,
-    background = Color(0xFF071321), onBackground = Color(0xFFEAF3FF),
-    surface = Color(0xFF0D1D30), onSurface = Color(0xFFEAF3FF),
-    surfaceVariant = Color(0xFF18304A), onSurfaceVariant = Color(0xFF9CB0C7),
-    outline = Color(0xFF294562), error = Color(0xFFFF9B9B), onError = CarbonInk
+    background = CarbonInk, onBackground = WarmBone,
+    surface = Graphite, onSurface = WarmBone,
+    surfaceVariant = Slate, onSurfaceVariant = Mist,
+    outline = Color(0xFF566367), error = Color(0xFFE49A91), onError = CarbonInk
 )
 
 @Composable

@@ -160,6 +160,15 @@ fun SpaceDriveDashboard(
                     placeholder = { Text("What would you like me to do?", color = SpaceMuted) },
                     shape = RoundedCornerShape(14.dp)
                 )
+                VoiceInputButton(
+                    onTranscript = { request = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Voice transcription stays on this device when supported. Review the text before creating a plan.",
+                    color = SpaceMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
                 Button(
                     onClick = { onPlan(request.trim()); request = "" },
                     enabled = request.isNotBlank() && !state.planning && canPlan,

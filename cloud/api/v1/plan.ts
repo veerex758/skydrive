@@ -181,11 +181,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return error(res, 400, "invalid_json", "The request body must be valid JSON.");
   }
 
-  const requestSchema = (body as { schema?: unknown } | null)?.schema;
-  if (requestSchema !== "spacedrive.task-plan.v1") {
-    return error(res, 400, "unsupported_schema", "Use the supported spacedrive.task-plan.v1 request schema.");
-  }
-
   const taskRequest = (body as { request?: unknown } | null)?.request;
   if (typeof taskRequest !== "string" || !taskRequest.trim() || taskRequest.length > MAX_REQUEST_CHARS) {
     return error(res, 400, "invalid_request", "Provide a task request of up to 4,000 characters.");
@@ -253,31 +248,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const planObject = plan as { summary?: unknown; steps?: unknown; limitations?: unknown };
     if (
       typeof planObject.summary !== "string" ||
-      !planObject.summary.trim() ||
-      planObject.summary.length > 240 ||
       !Array.isArray(planObject.steps) ||
       planObject.steps.length < 1 ||
       planObject.steps.length > 5 ||
-      !planObject.steps.every((step) => {
-        if (!step || typeof step !== "object") return false;
-        const item = step as {
-          capability?: unknown;
-          target?: unknown;
-          value?: unknown;
-          rationale?: unknown;
-        };
-        return typeof item.capability === "string" &&
-          ALLOWED_CAPABILITIES.has(item.capability) &&
-          (item.target === null || (typeof item.target === "string" && item.target.length <= 240)) &&
-          (item.value === null || (typeof item.value === "string" && item.value.length <= MAX_REQUEST_CHARS)) &&
-          typeof item.rationale === "string" &&
-          item.rationale.trim().length > 0 &&
-          item.rationale.length <= 240;
-      }) ||
-      (planObject.limitations !== undefined &&
-        (!Array.isArray(planObject.limitations) ||
-          planObject.limitations.length > 5 ||
-          !planObject.limitations.every((item) => typeof item === "string" && item.length <= 200)))
+      !planObject.steps.every((step) =>
+        !!step && typeof step === "object" &&
+        typeof (step as { capability?: unknown }).capability === "string" &&
+        ALLOWED_CAPABILITIES.has((step as { capability: string }).capability)
+      )
     ) {
       return error(res, 502, "unsafe_provider_plan", "The AI provider returned a plan outside the supported capability set.");
     }

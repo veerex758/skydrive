@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -109,6 +110,7 @@ private enum class Destination(val label: String, val icon: ImageVector) {
     ASSISTANT("Assistant", Icons.Outlined.ChatBubbleOutline),
     TASKS("Tasks", Icons.Outlined.TaskAlt),
     MODELS("Models", Icons.Outlined.Memory),
+    LIVE("Live", Icons.Outlined.PlayCircleOutline),
     ACTIVITY("Activity", Icons.Outlined.History),
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
@@ -183,6 +185,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onImport = viewModel::importModel,
                 onRefresh = viewModel::refreshDeviceProfile
             )
+            Destination.LIVE -> LiveOperationsScreen(Modifier.padding(padding), state.tasks)
             Destination.ACTIVITY -> ActivityScreen(
                 Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
             )

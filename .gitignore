@@ -12,7 +12,3 @@ local.properties
 *.key
 .env
 .env.*
-
-# Node.js dependencies
-node_modules/
-cloud/node_modules/

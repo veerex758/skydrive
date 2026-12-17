@@ -62,3 +62,10 @@ This adaptive runtime is shared across supported Android devices. Device-specifi
 ## Android policy constraint
 
 No general-purpose AccessibilityService or silent screen capture is enabled. SpaceDrive does not claim to be an accessibility tool. Direct APK distribution is not a way to bypass Android or app-store restrictions. Review current Android and Play policy before extending capability scope.
+
+
+## Phase 2: user-facing device interaction
+
+The interaction layer adds an explicit CameraX panel, on-device speech-to-text and a WorkManager diagnostics worker. The CameraX preview is bound to the visible Live Operations screen lifecycle and is unbound when that screen closes. Photos and videos are written to the application's private files directory. Microphone audio is opt-in and disabled by default. Voice uses Android's on-device SpeechRecognizer only; recognized text is inserted for review and does not execute a plan.
+
+WorkManager currently demonstrates persistent background scheduling with a privacy-limited device-diagnostics job, progress reporting, unique-work de-duplication and user cancellation. This is not yet the full durable agent task runner: plan-step checkpoints, idempotency-aware retries, resume semantics and external-action verification remain separate engineering work.

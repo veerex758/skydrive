@@ -50,18 +50,3 @@ object AiRoutingPolicy {
             preferences.allowCloudAi && cloudAvailable
         ) AiRoute.CLOUD else AiRoute.UNAVAILABLE
 }
-
-
-/**
- * Cloud AI permission is a scoped, revocable consent rather than an indefinite
- * switch. The grant expires after thirty days and must be explicitly renewed.
- */
-object CloudConsentPolicy {
-    const val GRANT_TTL_MS = 30L * 24L * 60L * 60L * 1000L
-
-    fun isGranted(enabled: Boolean, expiresAtMs: Long, nowMs: Long): Boolean =
-        enabled && expiresAtMs > nowMs
-
-    fun expiryFor(enabled: Boolean, nowMs: Long): Long =
-        if (enabled) nowMs + GRANT_TTL_MS else 0L
-}

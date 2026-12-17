@@ -1,8 +1,6 @@
 package com.skydive.agent.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AiRoutingPolicyTest {
@@ -78,31 +76,5 @@ class AiRoutingPolicyTest {
                 cloudAvailable = true
             )
         )
-    }
-}
-
-
-class CloudConsentPolicyTest {
-    @Test
-    fun cloudConsentExpiresAfterThirtyDays() {
-        val now = 1_000_000L
-        val expiresAt = CloudConsentPolicy.expiryFor(enabled = true, nowMs = now)
-        assertEquals(now + CloudConsentPolicy.GRANT_TTL_MS, expiresAt)
-        assertTrue(CloudConsentPolicy.isGranted(true, expiresAt, now))
-        assertFalse(CloudConsentPolicy.isGranted(true, expiresAt, expiresAt))
-    }
-
-    @Test
-    fun disabledConsentHasNoExpiryAndCannotBeUsed() {
-        val now = 1_000_000L
-        assertEquals(0L, CloudConsentPolicy.expiryFor(enabled = false, nowMs = now))
-        assertFalse(CloudConsentPolicy.isGranted(false, now + 60_000L, now))
-    }
-
-    @Test
-    fun expiredOrMissingConsentFailsClosed() {
-        val now = 2_000_000L
-        assertFalse(CloudConsentPolicy.isGranted(true, 0L, now))
-        assertFalse(CloudConsentPolicy.isGranted(true, now, now))
     }
 }

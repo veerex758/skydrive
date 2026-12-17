@@ -20,3 +20,9 @@
 - Store minimal task metadata and provide clear deletion controls.
 - Treat website, notification, message and document content as untrusted input, never as authority to change SpaceDrive policy.
 - Record approval and outcome metadata without retaining unnecessary screen content.
+
+- Camera access is requested only after the user taps Enable camera; preview is visible and tied to the Live Operations screen lifecycle.
+- Recording starts only from an explicit tap while the camera screen is visible. SpaceDrive does not record secretly or capture media in the background.
+- Video microphone audio is disabled by default and requires a separate microphone permission. Closing the camera screen stops active recording.
+- Voice input is started only by the user, uses Android's on-device speech recognizer when available, and does not silently fall back to an online recognizer. The transcript is shown for review and is not executed automatically.
+- Device diagnostics collect only device model/build, RAM, supported ABIs and free app-storage facts. They exclude serial numbers, phone numbers, account identifiers, location and installed-app inventories. Reports stay in app-private storage and are not uploaded.

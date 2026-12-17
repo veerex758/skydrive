@@ -65,3 +65,13 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Owner configures a private upload keystore and protected CI secrets
 - [ ] Signed AAB/APK verification and Google Play developer/policy review
 - [ ] Store listing, privacy policy, support and staged rollout
+
+
+## Phase 2 interaction and operations slice
+
+- CameraX camera preview and explicit photo/video capture are implemented in the branch. Media stays in app-private storage; microphone audio is disabled by default and requires a separate permission.
+- Voice requests use Android's on-device SpeechRecognizer only. Transcripts are inserted into the request field and still require the user to review and submit them. There is no online speech fallback.
+- A WorkManager-backed device-diagnostics job persists across process restarts, reports progress, supports cancellation and writes a privacy-limited report to app-private storage.
+- Live Operations shows the diagnostics worker state and agent task history.
+- Physical acceptance remains required for the Infinix X6525D: camera hardware, microphone permission, an offline speech language pack, media capture/playback, worker recovery after force-stop/reboot and private-file retention.
+- The broader durable agent execution engine, coding sandbox, browser automation, OAuth integrations, background capture, automatic phone control and production release are not claimed as complete by this slice.
