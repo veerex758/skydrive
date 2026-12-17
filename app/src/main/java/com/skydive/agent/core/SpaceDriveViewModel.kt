@@ -658,6 +658,20 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val activeModelOperation = modelOperationJob
+        val emergencyPreferenceSaved = runCatching {
+            getApplication<Application>().getSharedPreferences(
+                "spacedrive_safety",
+                android.content.Context.MODE_PRIVATE
+            ).edit().putBoolean("emergency_stop_active", true).commit()
+        }.getOrDefault(false)
+        if (!emergencyPreferenceSaved) {
+            _uiState.update {
+                it.copy(
+                    safetyReady = false,
+                    safetyStatus = "Emergency stop is active, but the immediate safety latch could not be saved. Do not resume."
+                )
+            }
+        }
         planningJob?.cancel(CancellationException("Emergency stop activated."))
         activeModelOperation?.cancel(CancellationException("Emergency stop activated."))
         localModel.cancelCurrentGeneration()
@@ -671,12 +685,6 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             activeModelOperation?.join()
             val persisted = withContext(Dispatchers.IO) {
-                val preferenceSaved = runCatching {
-                    getApplication<Application>().getSharedPreferences(
-                        "spacedrive_safety",
-                        android.content.Context.MODE_PRIVATE
-                    ).edit().putBoolean("emergency_stop_active", true).commit()
-                }.getOrDefault(false)
                 val databaseSaved = runCatching {
                     repository.saveSetting("emergency_stop_active", "true")
                     repository.saveSetting("cloud_ai_enabled", "false")
@@ -690,7 +698,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                             modelStatus = "Emergency stop released the local model from memory.")
                     }
                 }
-                preferenceSaved && databaseSaved
+                emergencyPreferenceSaved && databaseSaved
             }
             _uiState.update {
                 it.copy(
@@ -824,6 +832,28 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     val approved = withContext(Dispatchers.IO) { repository.approveStep(taskId, stepId) }
                         ?: error("The step could not be approved.")
                     val approvedStep = approved.plan.steps.first { it.id == stepId }
+
+                    if (approvedStep.capability == CapabilityId.SAVE_LOCAL_NOTE) {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                BackgroundOperations.enqueueApprovedLocalNote(
+                                    getApplication<Application>(),
+                                    taskId,
+                                    stepId
+                                )
+                            }
+                        } catch (enqueueFailure: Exception) {
+                            withContext(Dispatchers.IO) {
+                                repository.interruptActiveStep(
+                                    taskId,
+                                    stepId,
+                                    "Background work could not be queued. Review and approve the step again."
+                                )
+                            }
+                            throw enqueueFailure
+                        }
+                        return@withLock
+                    }
 
                     if (blockIfStopped()) {
                         withContext(Dispatchers.IO) {
