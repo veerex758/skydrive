@@ -146,18 +146,7 @@ object PrivateFileStore {
         destination: java.io.OutputStream,
         maximumBytes: Long
     ) {
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0L
-        while (true) {
-            val count = source.read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > maximumBytes) {
-                throw IOException("The selected file is larger than the 50 MB import limit.")
-            }
-            destination.write(buffer, 0, count)
-        }
-        destination.flush()
+        BoundedFileCopy.copy(source, destination, maximumBytes)
     }
 
     private fun File.toEntry(bucket: String) = PrivateFileEntry(
