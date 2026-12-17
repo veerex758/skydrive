@@ -1,4 +1,4 @@
-package com.spacedrive.agent.model
+package com.skydive.agent.model
 
 import android.app.ActivityManager
 import android.content.Context
