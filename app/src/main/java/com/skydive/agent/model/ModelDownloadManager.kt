@@ -46,7 +46,7 @@ class ModelDownloadManager(context: Context) {
         }
 
         val request = DownloadManager.Request(Uri.parse(MODEL_URL))
-            .setTitle("Skydive local AI model")
+            .setTitle("SpaceDrive local AI model")
             .setDescription("Qwen3 0.6B · 343 MB · Apache 2.0")
             .setMimeType("application/octet-stream")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)

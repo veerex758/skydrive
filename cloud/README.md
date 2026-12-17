@@ -29,7 +29,7 @@ Configure these as encrypted server-side environment variables in the Vercel pro
 - `SPACEDRIVE_RATE_LIMIT_REDIS_URL`: HTTPS Upstash Redis REST URL used for per-device request counters.
 - `SPACEDRIVE_RATE_LIMIT_REDIS_TOKEN`: Upstash Redis REST bearer token. Keep it server-side only.
 
-Set `SPACEDRIVE_CLOUD_AI_URL` in the Android build environment to the deployed endpoint URL, for example `https://your-cloud-project.vercel.app/api/v1/plan`. This URL is public configuration, not a secret.
+The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app/api/v1/plan` by default. Override it with the Gradle property `-PSPACEDRIVE_CLOUD_AI_URL=...`, the `SPACEDRIVE_CLOUD_AI_URL` build environment variable, or the GitHub Actions repository variable of the same name. This URL is public configuration, not a secret. Cloud AI remains disabled until the user opts in and enters a valid issued device token.
 
 ## Beta access tokens
 

@@ -1,3 +1,4 @@
+import java.net.URI
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -20,7 +21,23 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        val cloudAiUrl = providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull.orEmpty()
+        // Public gateway URL. Provider credentials and beta tokens must never be compiled into the APK.
+        val configuredCloudAiUrl = providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL").orNull
+            ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull
+        val cloudAiUrl = configuredCloudAiUrl?.takeIf { it.isNotBlank() }
+            ?: "https://spacedrive-nine.vercel.app/api/v1/plan"
+        val cloudAiUri = runCatching { URI(cloudAiUrl) }.getOrNull()
+        require(
+            cloudAiUri != null &&
+                cloudAiUri.scheme.equals("https", ignoreCase = true) &&
+                !cloudAiUri.host.isNullOrBlank() &&
+                cloudAiUri.rawUserInfo == null &&
+                cloudAiUri.rawQuery == null &&
+                cloudAiUri.rawFragment == null &&
+                cloudAiUri.path == "/api/v1/plan"
+        ) {
+            "SPACEDRIVE_CLOUD_AI_URL must be an HTTPS /api/v1/plan endpoint without embedded credentials, query parameters or fragments."
+        }
         val escapedCloudAiUrl = cloudAiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")
         applicationId = "com.skydive.agent"

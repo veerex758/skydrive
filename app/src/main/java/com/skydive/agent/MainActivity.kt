@@ -1,8 +1,10 @@
 package com.skydive.agent
 
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -97,6 +100,22 @@ private enum class Destination(val label: String, val icon: ImageVector) {
 
 @Composable
 private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiState) {
+    val context = LocalContext.current
+    var onboardingComplete by rememberSaveable {
+        mutableStateOf(
+            context.getSharedPreferences("spacedrive_onboarding", Context.MODE_PRIVATE)
+                .getBoolean("completed", false)
+        )
+    }
+    if (!onboardingComplete) {
+        OnboardingScreen(
+            onContinue = {
+                context.getSharedPreferences("spacedrive_onboarding", Context.MODE_PRIVATE)
+                    .edit().putBoolean("completed", true).apply()
+                onboardingComplete = true
+            }
+        )
+    } else {
     var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
 
     Scaffold(
@@ -159,6 +178,43 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onRemoveCloudToken = viewModel::removeCloudAccessToken,
                 onClearHistory = viewModel::clearHistory
             )
+        }
+    }
+    }
+}
+
+@Composable
+private fun OnboardingScreen(onContinue: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        BrandHeader()
+        PageHeading(
+            "WELCOME",
+            "A considered assistant for everyday tasks",
+            "SpaceDrive prepares clear plans for supported phone workflows. You stay in control of every meaningful action."
+        )
+        StatusPanel(
+            "Local-first by default",
+            "Task planning uses the model on this phone when it is ready. Cloud AI is optional, off by default and requires your explicit consent.",
+            "PRIVACY"
+        )
+        InfoRow(
+            "Review before action",
+            "SpaceDrive shows each supported step and waits for your approval. Editing a plan invalidates the earlier approval."
+        )
+        InfoRow(
+            "Supported boundaries",
+            "SpaceDrive prepares selected Android handoffs and private notes. It does not silently tap through apps, send messages, place calls, make payments or enter credentials."
+        )
+        InfoRow(
+            "Network access",
+            "Internet and network-state access are normal Android install-time permissions. Network access is used for the user-started model download and cloud planning only after you enable cloud AI."
+        )
+        Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) {
+            Text("Continue to SpaceDrive")
         }
     }
 }
@@ -456,7 +512,7 @@ private fun ModelsScreen(
         PageHeading(
             "ON-DEVICE INTELLIGENCE",
             "Model library",
-            "Skydive uses a model stored on this phone. The model is never bundled into the APK."
+            "SpaceDrive uses a model stored on this phone. The model is never bundled into the APK."
         )
         StatusPanel(
             "Qwen3 0.6B · dynamic INT4",
@@ -491,7 +547,7 @@ private fun ModelsScreen(
         }
         if (state.modelInstalled && !state.modelLoaded) {
             Button(onClick = onLoad, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
-                Text("Verify and load model")
+                Text("Verify and load full model")
             }
         }
         if (state.modelLoaded) {
@@ -520,7 +576,7 @@ private fun ModelsScreen(
                 onClick = {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(
-                        ClipData.newPlainText("Skydive device diagnostics", state.deviceReport)
+                        ClipData.newPlainText("SpaceDrive device diagnostics", state.deviceReport)
                     )
                 },
                 enabled = state.deviceReport.isNotBlank(),
@@ -533,8 +589,9 @@ private fun ModelsScreen(
             }
         }
         Text(
-            "The first model load is blocked unless the device reports at least 2,200 MB available RAM. " +
-                "The published reference memory figures are from other devices; your Infinix must be benchmarked separately.",
+            "The full Qwen3 model is loaded only when measured free RAM and Android app memory class meet its conservative compatibility profile. " +
+                "If this phone is below that profile, SpaceDrive switches to a lightweight rule-based assistant for simple supported tasks. " +
+                "It does not pretend that the lightweight fallback is a generative AI model.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -545,7 +602,7 @@ private fun ModelsScreen(
             onDismissRequest = { confirmDownload = false },
             title = { Text("Download a ~343 MB model?") },
             text = {
-                Text("Skydive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
+                Text("SpaceDrive uses mobile data when Wi-Fi is unavailable. It verifies the published SHA-256 checksum before the model can be loaded.")
             },
             confirmButton = {
                 Button(onClick = { confirmDownload = false; onDownload() }) { Text("Download model") }
@@ -649,6 +706,7 @@ private fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
+    var showPermissions by remember { mutableStateOf(false) }
     var cloudToken by rememberSaveable { mutableStateOf("") }
 
     Column(
@@ -784,6 +842,9 @@ private fun SettingsScreen(
             "App data",
             "Task requests, plans, notes, settings and cloud access tokens are encrypted with AES-GCM using Android Keystore."
         )
+        OutlinedButton(onClick = { showPermissions = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Review permissions")
+        }
         OutlinedButton(
             onClick = {
                 val intent = Intent(
@@ -793,7 +854,7 @@ private fun SettingsScreen(
                 context.startActivity(intent)
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Open Android app permissions") }
+        ) { Text("Open Android app settings") }
         OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Clear task and note history")
         }
@@ -801,6 +862,41 @@ private fun SettingsScreen(
             "Version 0.3.0 · SpaceDrive for Android",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showPermissions) {
+        val internetGranted = context.packageManager.checkPermission(
+            android.Manifest.permission.INTERNET, context.packageName
+        ) == PackageManager.PERMISSION_GRANTED
+        val networkStateGranted = context.packageManager.checkPermission(
+            android.Manifest.permission.ACCESS_NETWORK_STATE, context.packageName
+        ) == PackageManager.PERMISSION_GRANTED
+        AlertDialog(
+            onDismissRequest = { showPermissions = false },
+            title = { Text("Permission centre") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("SpaceDrive requests two normal Android permissions. Neither opens a runtime permission prompt.")
+                    PermissionStatusCard(
+                        "Internet", internetGranted,
+                        "Downloads the local model after you start a download, and sends task text to cloud AI only after you enable cloud processing.",
+                        "Android does not provide an individual runtime revoke switch for this normal permission. Restrict network use from Android app settings where your device supports it, or uninstall SpaceDrive."
+                    )
+                    PermissionStatusCard(
+                        "Network state", networkStateGranted,
+                        "Checks whether the current connection has validated internet access so SpaceDrive can report offline status accurately.",
+                        "This is also a normal install-time permission. Use Android app settings to review available network controls."
+                    )
+                    Text("No contacts, calendar, SMS, microphone, phone-call, notification-reading, accessibility or screen-capture permissions are requested.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPermissions = false }) { Text("Done") }
+            }
         )
     }
 
@@ -905,6 +1001,26 @@ private fun InfoRow(title: String, body: String) {
             Modifier.fillMaxWidth().height(1.dp)
                 .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
         )
+    }
+}
+
+@Composable
+private fun PermissionStatusCard(title: String, granted: Boolean, purpose: String, revocation: String) {
+    Card(
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (granted) "Granted by Android" else "Not granted",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            Text("Purpose: " + purpose, style = MaterialTheme.typography.bodySmall)
+            Text("Control: " + revocation, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

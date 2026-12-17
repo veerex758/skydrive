@@ -21,7 +21,7 @@ class DeviceProfilerTest {
         supportedAbis = listOf("arm64-v8a"),
         totalRamMb = 4096L,
         availableRamMb = availableRamMb,
-        appHeapClassMb = 256,
+        appHeapClassMb = 512,
         appPssMb = 120,
         freeStorageMb = freeStorageMb,
         thermalStatus = thermalStatus,
@@ -35,6 +35,14 @@ class DeviceProfilerTest {
             profile(availableRamMb = DeviceProfiler.MINIMUM_FREE_RAM_FOR_MODEL_MB - 1)
         )
         assertTrue(reason?.contains("available RAM") == true)
+    }
+
+    @Test
+    fun blocksFullModelWhenAndroidAppMemoryClassIsTooSmall() {
+        val reason = DeviceProfiler.modelLoadBlockReason(
+            profile().copy(appHeapClassMb = DeviceProfiler.MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB - 1)
+        )
+        assertTrue(reason?.contains("app memory class") == true)
     }
 
     @Test

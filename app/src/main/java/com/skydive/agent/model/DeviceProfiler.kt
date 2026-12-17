@@ -28,7 +28,7 @@ data class DeviceProfile(
     val acceleratorStatus: String
 ) {
     fun asReport(): String = buildString {
-        appendLine("Skydive device profile")
+        appendLine("SpaceDrive device profile")
         appendLine("Device: " + manufacturer + " " + model)
         appendLine("SoC manufacturer: " + socManufacturer)
         appendLine("SoC model: " + socModel)
@@ -52,6 +52,7 @@ object DeviceProfiler {
     // peak RSS in published tests on other phones. This is a conservative
     // preflight threshold, not proof that this device can run the model.
     const val MINIMUM_FREE_RAM_FOR_MODEL_MB = 2200L
+    const val MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB = 512
     const val MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB = 800L
     const val MINIMUM_FREE_STORAGE_FOR_LOAD_MB = 200L
 
@@ -114,7 +115,7 @@ object DeviceProfiler {
 
     fun modelDownloadBlockReason(profile: DeviceProfile): String? {
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB) {
-            return "Skydive measured " + profile.freeStorageMb +
+            return "SpaceDrive measured " + profile.freeStorageMb +
                 " MB free storage. At least " + MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB +
                 " MB is required for the model download and verified private copy."
         }
@@ -122,10 +123,15 @@ object DeviceProfiler {
     }
 
     fun modelLoadBlockReason(profile: DeviceProfile): String? {
+        if (profile.appHeapClassMb < MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB) {
+            return "This device reports an Android app memory class of " + profile.appHeapClassMb +
+                " MB. The current Qwen3 runtime profile requires a device class of at least " +
+                MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB + " MB. SpaceDrive will use lightweight mode instead."
+        }
         if (profile.availableRamMb < MINIMUM_FREE_RAM_FOR_MODEL_MB) {
-            return "Skydive measured " + profile.availableRamMb +
+            return "SpaceDrive measured " + profile.availableRamMb +
                 " MB available RAM. Model loading is blocked below " +
-                MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk."
+                MINIMUM_FREE_RAM_FOR_MODEL_MB + " MB to reduce out-of-memory risk. SpaceDrive will use lightweight mode instead."
         }
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_LOAD_MB) {
             return "At least " + MINIMUM_FREE_STORAGE_FOR_LOAD_MB +

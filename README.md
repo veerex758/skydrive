@@ -34,13 +34,15 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 
 This is not unrestricted computer-use automation. It does not read notifications, record screens, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
 
-The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. The published memory figures are measurements on other devices and are not an Infinix X6525D benchmark. The app blocks model loading when available RAM is below its current 2,200 MB safety threshold; that threshold must be reviewed using real device measurements.
+The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. Published peak-memory figures around 1.9–2.1 GiB are reference measurements from other phones, not an Infinix X6525D benchmark or a guaranteed LiteRT-LM minimum. The full model preflight uses both available RAM (2,200 MB conservative guard) and Android app memory class (512 MB guard), plus storage and thermal checks. These are conservative compatibility heuristics, not a claim that the model will run on every device that passes them.
+
+On devices that fail the full-model preflight, SpaceDrive still provides a deterministic lightweight local fallback for a small set of explicit requests: open Settings, save a private note, search Maps, open an HTTPS link, and prepare the dialer. It does not run a generative model, guess ambiguous intent, or bypass per-step approval. Cloud AI remains separate and requires explicit opt-in. Native model allocation failures are surfaced as recoverable UI errors rather than being silently treated as successful loads.
 
 ## Build and verify
 
 Use JDK 21, Gradle 8.14.1, Android SDK Platform 36, AGP 8.13.2 and Kotlin 2.5.0. LiteRT-LM publishes Java 21 class files, so the build must run on JDK 21; the app's own Java/Kotlin bytecode target remains JVM 17 for Android compatibility.
 
-Set `SPACEDRIVE_CLOUD_AI_URL` in the Android build environment to the deployed HTTPS gateway endpoint. Leave it unset to build a local-first app with no cloud fallback. GitHub Actions runs cloud type-checking, unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only; the debug APK is signed with the CI debug key and is installable for device testing.
+The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app/api/v1/plan` by default. Override it with the Gradle property `-PSPACEDRIVE_CLOUD_AI_URL=...`, the `SPACEDRIVE_CLOUD_AI_URL` build environment variable, or the GitHub Actions repository variable of the same name. This URL is public configuration, not a secret. Cloud AI remains disabled until the user opts in and enters a valid issued device token. GitHub Actions runs cloud type-checking, unit tests, Android lint, a debug APK build, release APK and App Bundle builds, and SHA-256 checksums. Without owner-supplied release signing secrets, release outputs are unsigned candidates only; the debug APK is signed with the CI debug key and is installable for device testing.
 
 ## Cloud gateway
 
