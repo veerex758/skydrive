@@ -38,7 +38,8 @@ android {
             "SPACEDRIVE_CLOUD_AI_URL must be an HTTPS /api/v1/plan endpoint without embedded credentials, query parameters or fragments."
         }
         val escapedCloudAiUrl = cloudAiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-        buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")        applicationId = "com.skydive.agent"
+        buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")
+        applicationId = "com.skydive.agent"
         minSdk = 26
         targetSdk = 36
         versionCode = 3
