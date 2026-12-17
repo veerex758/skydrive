@@ -82,4 +82,14 @@ class CloudAuthEndpointsTest {
             )
         }
     }
+    @Test
+    fun pairingCodesRequireTheFullSupportedLengthAndAlphabet() {
+        assertEquals(true, PairingCodeRules.isValid("A".repeat(32)))
+        assertEquals(true, PairingCodeRules.isValid("Z".repeat(64)))
+        assertEquals(false, PairingCodeRules.isValid("A".repeat(16)))
+        assertEquals(false, PairingCodeRules.isValid("A".repeat(65)))
+        assertEquals(false, PairingCodeRules.isValid("A".repeat(31) + "!"))
+        assertEquals(false, PairingCodeRules.isValid(" "))
+    }
+
 }
