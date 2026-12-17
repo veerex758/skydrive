@@ -361,6 +361,30 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun releaseModelForMemoryPressure() {
+        if (!localModel.isLoaded) return
+        planningJob?.cancel()
+        localModel.cancelCurrentGeneration()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(modelBusy = true, planning = false, modelStatus = "Android reported memory pressure. Releasing local model memory…")
+            }
+            val result = localModel.unload()
+            _uiState.update {
+                it.copy(
+                    modelBusy = false,
+                    modelLoaded = false,
+                    modelStatus = if (result.isSuccess) {
+                        "Local model was unloaded automatically to protect Android memory. Lightweight mode remains available."
+                    } else {
+                        "Android reported memory pressure. The local model could not be released cleanly: " +
+                            (result.exceptionOrNull()?.message ?: "unknown error")
+                    }
+                )
+            }
+        }
+    }
+
     fun removeModel() {
         viewModelScope.launch {
             if (localModel.isLoaded) localModel.unload()
