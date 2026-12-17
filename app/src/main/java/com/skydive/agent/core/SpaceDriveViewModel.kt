@@ -42,12 +42,29 @@ private data class StoredCloudSession(
 data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
     val notes: List<PrivateNote> = emptyList(),
+    val auditEvents: List<AuditEvent> = emptyList(),
+    val accountConfigured: Boolean = false,
+    val accountBusy: Boolean = false,
+    val accountEmail: String? = null,
+    val accountUserId: String? = null,
+    val accountDeviceId: String? = null,
+    val accountDevices: List<SupabaseDevice> = emptyList(),
+    val accountStatus: String = "SpaceDrive account services are not configured yet.",
+    val syncKeyEnvelopeExists: Boolean = false,
+    val syncKeyUnlocked: Boolean = false,
+    val syncKeyStatus: String = "Cross-device sync key is not configured.",
+    val syncBusy: Boolean = false,
+    val syncStatus: String = "Sync has not been run on this device.",
+    val pendingSyncConflicts: Int = 0,
+    val syncConflicts: List<SupabaseSyncConflict> = emptyList(),
+    val lastSyncAtMs: Long = 0L,
     val modelInstalled: Boolean = false,
     val modelLoaded: Boolean = false,
     val modelBusy: Boolean = false,
     val modelStatus: String = "Local model not installed",
     val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTOMATIC,
     val cloudAiEnabled: Boolean = false,
+    val cloudAiConsentExpiresAtMs: Long = 0L,
     val cloudEndpointConfigured: Boolean = false,
     val cloudTokenSaved: Boolean = false,
     val cloudConnecting: Boolean = false,
@@ -72,11 +89,19 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         database.taskDao(),
         database.noteDao(),
         database.secureSettingDao(),
+        database.auditDao(),
+        database.syncMetadataDao(),
+        database,
         vault
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
     private val cloudAuthClient = CloudAuthClient(BuildConfig.SPACEDRIVE_CLOUD_AI_URL)
+    private val supabaseAuthClient = SupabaseAuthClient(
+        BuildConfig.SPACEDRIVE_SUPABASE_URL,
+        BuildConfig.SPACEDRIVE_SUPABASE_ANON_KEY
+    )
+    private val syncCoordinator = LocalSyncCoordinator(repository, supabaseAuthClient)
     private val cloudPlanner = CloudTaskPlanner(
         application,
         BuildConfig.SPACEDRIVE_CLOUD_AI_URL,
@@ -111,6 +136,14 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
+            repository.observeAuditEvents().collect { events ->
+                _uiState.update { it.copy(auditEvents = events) }
+            }
+        }
+        viewModelScope.launch {
+            restoreSupabaseAccountSession()
+        }
+        viewModelScope.launch {
             val dark = withContext(Dispatchers.IO) {
                 repository.loadSetting("dark_theme") == "true"
             }
@@ -122,16 +155,27 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 val mode = runCatching {
                     AiRoutingMode.valueOf(repository.loadSetting("ai_routing_mode") ?: AiRoutingMode.AUTOMATIC.name)
                 }.getOrDefault(AiRoutingMode.AUTOMATIC)
-                val enabled = repository.loadSetting("cloud_ai_enabled") == "true"
-                Triple(tokenSaved, mode, enabled)
+                val enabledWasSaved = repository.loadSetting("cloud_ai_enabled") == "true"
+                val consentExpiresAt = repository.loadSetting("cloud_ai_consent_expires_at_ms")
+                    ?.toLongOrNull() ?: 0L
+                val enabled = CloudConsentPolicy.isGranted(
+                    enabled = enabledWasSaved,
+                    expiresAtMs = consentExpiresAt,
+                    nowMs = System.currentTimeMillis()
+                )
+                if (enabledWasSaved && !enabled) {
+                    repository.saveSetting("cloud_ai_enabled", "false")
+                    repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
+                }
+                Triple(tokenSaved, mode, Pair(enabled, consentExpiresAt))
             }
             val endpointConfigured = BuildConfig.SPACEDRIVE_CLOUD_AI_URL.isNotBlank()
             val connected = endpointConfigured && cloudSettings.first
-            val enabled = cloudSettings.third && connected
             _uiState.update {
                 it.copy(
                     aiRoutingMode = cloudSettings.second,
-                    cloudAiEnabled = enabled,
+                    cloudAiEnabled = cloudSettings.third.first && connected,
+                    cloudAiConsentExpiresAtMs = cloudSettings.third.second,
                     cloudEndpointConfigured = endpointConfigured,
                     cloudTokenSaved = cloudSettings.first,
                     cloudConfigured = connected,
@@ -538,9 +582,27 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         planningJob = viewModelScope.launch {
             _uiState.update { it.copy(planning = true, planningError = null) }
             val routingState = _uiState.value
+            val cloudConsentValid = CloudConsentPolicy.isGranted(
+                enabled = routingState.cloudAiEnabled && routingState.cloudConfigured,
+                expiresAtMs = routingState.cloudAiConsentExpiresAtMs,
+                nowMs = System.currentTimeMillis()
+            )
+            if (routingState.cloudAiEnabled && !cloudConsentValid) {
+                _uiState.update {
+                    it.copy(
+                        cloudAiEnabled = false,
+                        cloudAiConsentExpiresAtMs = 0L,
+                        cloudStatus = "Cloud AI permission expired. Enable it again to renew consent."
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    repository.saveSetting("cloud_ai_enabled", "false")
+                    repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
+                }
+            }
             val preferences = AiRoutingPreferences(
                 mode = routingState.aiRoutingMode,
-                allowCloudAi = routingState.cloudAiEnabled && routingState.cloudConfigured
+                allowCloudAi = cloudConsentValid
             )
             val result = planner.createPlan(request, preferences)
             result.fold(
@@ -631,6 +693,690 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun createSupabaseAccount(email: String, password: String) {
+        if (_uiState.value.accountBusy) return
+        if (!supabaseAuthClient.isConfigured) {
+            _uiState.update {
+                it.copy(accountStatus = "A dedicated SpaceDrive account project has not been configured yet.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Creating your SpaceDrive account…") }
+            supabaseAuthClient.signUp(email, password).fold(
+                onSuccess = { result ->
+                    val session = result.session
+                    if (result.confirmationRequired || session == null) {
+                        _uiState.update {
+                            it.copy(
+                                accountBusy = false,
+                                accountEmail = email.trim(),
+                                accountStatus = "Check your email to confirm the account, then sign in here."
+                            )
+                        }
+                    } else {
+                        activateSupabaseAccount(session)
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            accountStatus = failure.message ?: "SpaceDrive account creation failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun signInSupabaseAccount(email: String, password: String) {
+        if (_uiState.value.accountBusy) return
+        if (!supabaseAuthClient.isConfigured) {
+            _uiState.update {
+                it.copy(accountStatus = "A dedicated SpaceDrive account project has not been configured yet.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Signing in securely…") }
+            val result = supabaseAuthClient.signIn(email, password)
+            if (result.isSuccess) {
+                activateSupabaseAccount(result.getOrThrow())
+            } else {
+                val failure = result.exceptionOrNull()
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountStatus = failure?.message ?: "SpaceDrive sign-in failed."
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun activateSupabaseAccount(session: SupabaseAccountSession) {
+        val outcome = runCatching {
+            withContext(Dispatchers.IO) {
+                val device = registerCurrentSupabaseDevice(session)
+                val proof = supabaseAuthClient.newDeviceProof()
+                val deviceSession = supabaseAuthClient.openDeviceSession(
+                    session = session,
+                    deviceId = device.id,
+                    deviceProof = proof
+                ).getOrThrow()
+                val authenticatedSession = session.copy(
+                    deviceSessionId = deviceSession.id,
+                    deviceProof = deviceSession.proof,
+                    deviceSessionExpiresAtMs = deviceSession.expiresAtMs
+                )
+                saveSupabaseAccountSession(authenticatedSession)
+                val devices = supabaseAuthClient.listDevices(
+                    authenticatedSession,
+                    deviceSession
+                ).getOrThrow()
+                val envelope = supabaseAuthClient.getSyncKeyEnvelope(
+                    authenticatedSession,
+                    deviceSession
+                ).getOrThrow()
+                val localSyncKey = repository.loadSetting(syncKeySettingKey(session.userId))
+                val localSyncKeyValid = localSyncKey?.let {
+                    runCatching {
+                        java.util.Base64.getDecoder().decode(it).size == 32
+                    }.getOrDefault(false)
+                } == true
+                Triple(
+                    Triple(device, devices, envelope != null),
+                    authenticatedSession,
+                    localSyncKeyValid
+                )
+            }
+        }
+        outcome.fold(
+            onSuccess = { result ->
+                val (deviceState, authenticatedSession, syncKeyLocallyUnlocked) = result
+                val (device, devices, envelopeExists) = deviceState
+                withContext(Dispatchers.IO) { saveSupabaseAccountSession(authenticatedSession) }
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountEmail = authenticatedSession.email,
+                        accountUserId = authenticatedSession.userId,
+                        accountDeviceId = device.id,
+                        accountDevices = devices,
+                        accountStatus = "Signed in. This Android device is registered to your account.",
+                        syncKeyEnvelopeExists = envelopeExists,
+                        syncKeyUnlocked = envelopeExists && syncKeyLocallyUnlocked,
+                        syncKeyStatus = when {
+                            !envelopeExists -> "Create a recovery passphrase to enable encrypted sync across your devices."
+                            syncKeyLocallyUnlocked -> "Your encrypted sync key is unlocked on this device."
+                            else -> "Enter your recovery passphrase to unlock this device for sync."
+                        }
+                    )
+                }
+            },
+            onFailure = { failure ->
+                _uiState.update {
+                    it.copy(
+                        accountBusy = false,
+                        accountEmail = session.email,
+                        accountUserId = session.userId,
+                        accountDeviceId = null,
+                        syncKeyUnlocked = false,
+                        accountStatus = "Signed in, but device registration is incomplete: " +
+                            (failure.message ?: "unknown error")
+                    )
+                }
+            }
+        )
+    }
+
+    private suspend fun restoreSupabaseAccountSession() {
+        _uiState.update {
+            it.copy(
+                accountConfigured = supabaseAuthClient.isConfigured,
+                accountStatus = if (supabaseAuthClient.isConfigured) {
+                    "Create an account or sign in to register this device."
+                } else {
+                    "A dedicated SpaceDrive account project has not been configured yet."
+                }
+            )
+        }
+        if (!supabaseAuthClient.isConfigured) return
+
+        val saved = withContext(Dispatchers.IO) { loadSupabaseAccountSession() } ?: return
+        val session = if (saved.expiresAtMs <= System.currentTimeMillis() + 60_000L) {
+            supabaseAuthClient.refresh(saved).getOrNull()
+        } else {
+            saved
+        }
+        if (session == null) {
+            withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+            _uiState.update {
+                it.copy(
+                    accountStatus = "Your saved account session expired. Sign in again.",
+                    accountEmail = null,
+                    accountUserId = null,
+                    accountDeviceId = null,
+                    accountDevices = emptyList(),
+                    syncKeyEnvelopeExists = false,
+                    syncKeyUnlocked = false,
+                    syncKeyStatus = "Sign in to access the encrypted sync key."
+                )
+            }
+            return
+        }
+        activateSupabaseAccount(session)
+    }
+
+    fun refreshSupabaseDevices() {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) {
+                _uiState.update { it.copy(accountStatus = "Sign in to manage connected devices.") }
+                return@launch
+            }
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Refreshing connected devices…") }
+            supabaseAuthClient.listDevices(
+                session,
+                requireDeviceSession(session)
+            ).fold(
+                onSuccess = { devices ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device list updated.")
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountStatus = failure.message ?: "Could not load devices.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun revokeSupabaseDevice(deviceId: String) {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) return@launch
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Revoking device access…") }
+            supabaseAuthClient.revokeDevice(
+                session,
+                deviceId,
+                requireDeviceSession(session)
+            ).fold(
+                onSuccess = {
+                    if (deviceId == _uiState.value.accountDeviceId) {
+                        supabaseAuthClient.signOut(session)
+                        withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+                        _uiState.update {
+                            it.copy(
+                                accountBusy = false,
+                                accountEmail = null,
+                                accountUserId = null,
+                                accountDeviceId = null,
+                                accountDevices = emptyList(),
+                                syncKeyEnvelopeExists = false,
+                                syncKeyUnlocked = false,
+                                syncKeyStatus = "This device was revoked.",
+                                accountStatus = "This device was revoked and signed out."
+                            )
+                        }
+                    } else {
+                        supabaseAuthClient.listDevices(
+                            session,
+                            requireDeviceSession(session)
+                        ).fold(
+                            onSuccess = { devices ->
+                                _uiState.update {
+                                    it.copy(accountBusy = false, accountDevices = devices, accountStatus = "Device access revoked.")
+                                }
+                            },
+                            onFailure = {
+                                _uiState.update {
+                                    it.copy(accountBusy = false, accountStatus = "Device was revoked; refresh the list to confirm.")
+                                }
+                            }
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(accountBusy = false, accountStatus = failure.message ?: "Device revocation failed.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun signOutSupabaseAccount() {
+        if (_uiState.value.accountBusy) return
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+            if (session == null) return@launch
+            _uiState.update { it.copy(accountBusy = true, accountStatus = "Closing this device session and signing out…") }
+            val deviceSession = runCatching { requireDeviceSession(session) }.getOrNull()
+            val closeResult = deviceSession?.let {
+                supabaseAuthClient.closeDeviceSession(session, it)
+            }
+            val signOutResult = supabaseAuthClient.signOut(session)
+            withContext(Dispatchers.IO) { clearSupabaseAccountSession() }
+            val warning = when {
+                closeResult?.isFailure == true -> " The server could not confirm device-session closure; the proof will expire automatically."
+                signOutResult.isFailure -> " The server could not confirm account sign-out; the local session was cleared."
+                else -> ""
+            }
+            _uiState.update {
+                it.copy(
+                    accountBusy = false,
+                    accountEmail = null,
+                    accountUserId = null,
+                    accountDeviceId = null,
+                    accountDevices = emptyList(),
+                    syncKeyEnvelopeExists = false,
+                    syncKeyUnlocked = false,
+                    syncKeyStatus = "Sign in to access your encrypted sync key.",
+                    syncStatus = "Sign in to sync this device.",
+                    accountStatus = "Signed out locally. This device remains enrolled and can sign in again.$warning"
+                )
+            }
+        }
+    }
+
+    fun syncNow() {
+        if (_uiState.value.accountBusy || _uiState.value.syncBusy) return
+        val state = _uiState.value
+        val userId = state.accountUserId
+        val deviceId = state.accountDeviceId
+        if (userId.isNullOrBlank() || deviceId.isNullOrBlank()) {
+            _uiState.update { it.copy(syncStatus = "Sign in and register this device before syncing.") }
+            return
+        }
+        if (!state.syncKeyUnlocked) {
+            _uiState.update { it.copy(syncStatus = "Unlock the encrypted sync key before syncing.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(syncBusy = true, syncStatus = "Synchronizing encrypted tasks and notes…") }
+            val result = runCatching {
+                val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+                    ?: error("Sign in again before syncing.")
+                val deviceSession = requireDeviceSession(session)
+                val encodedKey = withContext(Dispatchers.IO) {
+                    repository.loadSetting(syncKeySettingKey(userId))
+                } ?: error("The encrypted sync key is not available on this device.")
+                val syncKey = java.util.Base64.getDecoder().decode(encodedKey)
+                try {
+                    syncCoordinator.syncOnce(
+                        session = session,
+                        deviceSession = deviceSession,
+                        deviceId = deviceId,
+                        syncKey = syncKey
+                    ).getOrThrow()
+                } finally {
+                    syncKey.fill(0)
+                }
+            }
+            result.fold(
+                onSuccess = { report ->
+                    _uiState.update {
+                        it.copy(
+                            syncBusy = false,
+                            pendingSyncConflicts = report.conflicts.size,
+                            syncConflicts = report.conflicts,
+                            lastSyncAtMs = System.currentTimeMillis(),
+                            syncStatus = if (report.conflicts.isNotEmpty()) {
+                                "Sync finished: " + report.uploaded + " uploaded, " +
+                                    report.downloaded + " downloaded. " +
+                                    report.conflicts.size + " conflict(s) need your decision."
+                            } else {
+                                "Sync complete: " + report.uploaded + " uploaded, " +
+                                    report.downloaded + " downloaded."
+                            }
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncStatus = failure.message ?: "Sync failed. Local data remains on this device."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun resolveSyncConflict(conflictId: String, keepThisDevice: Boolean) {
+        if (_uiState.value.accountBusy || _uiState.value.syncBusy) return
+        val conflict = _uiState.value.syncConflicts.firstOrNull { it.id == conflictId } ?: return
+        val userId = _uiState.value.accountUserId ?: return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(syncBusy = true, syncStatus = "Resolving sync conflict…") }
+            val result = runCatching {
+                val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+                    ?: error("Sign in again to resolve this sync conflict.")
+                val deviceSession = requireDeviceSession(session)
+                val conflictsCreatedAtMs = java.time.Instant.parse(conflict.createdAt).toEpochMilli()
+                if (keepThisDevice) {
+                    val encodedKey = withContext(Dispatchers.IO) {
+                        repository.loadSetting(syncKeySettingKey(userId))
+                    } ?: error("The local sync key is not available.")
+                    val syncKey = java.util.Base64.getDecoder().decode(encodedKey)
+                    val chosenLocalPlaintext = try {
+                        UserSyncKeyCrypto.decryptPayload(
+                            syncKey,
+                            userId,
+                            conflict.entityType,
+                            conflict.entityId,
+                            conflict.localCiphertext
+                        )
+                    } finally {
+                        syncKey.fill(0)
+                    }
+                    val chosenDeleted = runCatching {
+                        JSONObject(chosenLocalPlaintext).optBoolean("deleted", false)
+                    }.getOrDefault(false)
+                    val payloadHash = SupabaseEndpointRules.sha256(conflict.localCiphertext)
+                    supabaseAuthClient.resolveSyncConflict(
+                        session = session,
+                        deviceSession = deviceSession,
+                        conflictId = conflict.id,
+                        resolution = "keep_local",
+                        payloadSha256 = payloadHash,
+                        deleted = chosenDeleted
+                    ).getOrThrow()
+                    val serverItem = supabaseAuthClient.listSyncItems(session, deviceSession)
+                        .getOrThrow()
+                        .firstOrNull {
+                            it.entityType == conflict.entityType && it.entityId == conflict.entityId
+                        } ?: error("The server did not return the resolved sync record.")
+                    repository.markConflictResolvedKeepLocal(
+                        entityType = conflict.entityType,
+                        entityId = conflict.entityId,
+                        serverVersion = serverItem.version,
+                        payloadSha256 = payloadHash,
+                        chosenLocalPlaintext = chosenLocalPlaintext,
+                        chosenDeleted = chosenDeleted
+                    )
+                } else {
+                    supabaseAuthClient.resolveSyncConflict(
+                        session = session,
+                        deviceSession = deviceSession,
+                        conflictId = conflict.id,
+                        resolution = "keep_remote"
+                    ).getOrThrow()
+                    val serverItem = supabaseAuthClient.listSyncItems(session, deviceSession)
+                        .getOrThrow()
+                        .firstOrNull {
+                            it.entityType == conflict.entityType && it.entityId == conflict.entityId
+                        }
+                    if (serverItem == null) {
+                        repository.applyRemoteSyncChange(
+                            entityType = conflict.entityType,
+                            entityId = conflict.entityId,
+                            plaintext = null,
+                            serverVersion = 0,
+                            payloadSha256 = "",
+                            deleted = true,
+                            remoteUpdatedAt = conflictsCreatedAtMs,
+                            forceReplaceDirty = true
+                        )
+                    } else {
+                        val plaintext = if (serverItem.deleted) null else {
+                            val encodedKey = withContext(Dispatchers.IO) {
+                                repository.loadSetting(syncKeySettingKey(userId))
+                            } ?: error("The local sync key is not available.")
+                            val syncKey = java.util.Base64.getDecoder().decode(encodedKey)
+                            try {
+                                UserSyncKeyCrypto.decryptPayload(
+                                    syncKey,
+                                    userId,
+                                    serverItem.entityType,
+                                    serverItem.entityId,
+                                    serverItem.ciphertext
+                                )
+                            } finally {
+                                syncKey.fill(0)
+                            }
+                        }
+                        repository.applyRemoteSyncChange(
+                            entityType = serverItem.entityType,
+                            entityId = serverItem.entityId,
+                            plaintext = plaintext,
+                            serverVersion = serverItem.version,
+                            payloadSha256 = serverItem.payloadSha256,
+                            deleted = serverItem.deleted,
+                            remoteUpdatedAt = serverItem.updatedAtMs,
+                            forceReplaceDirty = true
+                        )
+                    }
+                }
+                supabaseAuthClient.listPendingSyncConflicts(session, deviceSession).getOrThrow()
+            }
+            result.fold(
+                onSuccess = { remaining ->
+                    _uiState.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncConflicts = remaining,
+                            pendingSyncConflicts = remaining.size,
+                            syncStatus = if (remaining.isEmpty()) {
+                                "Sync conflict resolved. No conflicts remain."
+                            } else {
+                                "Conflict resolved. " + remaining.size + " conflict(s) still need your decision."
+                            }
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncStatus = failure.message ?: "Could not resolve this sync conflict."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun createSyncKeyRecovery(passphrase: String) {
+        if (_uiState.value.accountBusy) return
+        val userId = _uiState.value.accountUserId
+        if (userId.isNullOrBlank()) {
+            _uiState.update { it.copy(syncKeyStatus = "Sign in to set up encrypted sync.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, syncKeyStatus = "Creating your encrypted sync key…") }
+            val result = runCatching {
+                val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+                    ?: error("Sign in again to set up encrypted sync.")
+                val deviceSession = requireDeviceSession(session)
+                val existing = supabaseAuthClient.getSyncKeyEnvelope(session, deviceSession).getOrThrow()
+                if (existing != null) {
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            syncKeyEnvelopeExists = true,
+                            syncKeyUnlocked = false,
+                            syncKeyStatus = "A sync key already exists. Enter its recovery passphrase to unlock it; it will not be overwritten."
+                        )
+                    }
+                    return@launch
+                }
+
+                val created = UserSyncKeyCrypto.createEnvelope(userId, passphrase)
+                try {
+                    val localEncoded = java.util.Base64.getEncoder().encodeToString(created.plaintextSyncKey)
+                    withContext(Dispatchers.IO) {
+                        repository.saveSetting(syncKeySettingKey(userId), localEncoded)
+                    }
+                    supabaseAuthClient.createSyncKeyEnvelope(
+                        session = session,
+                        deviceSession = deviceSession,
+                        envelope = created.envelope
+                    ).getOrThrow()
+                } catch (failure: Exception) {
+                    withContext(Dispatchers.IO) {
+                        repository.saveSetting(syncKeySettingKey(userId), "")
+                    }
+                    throw failure
+                } finally {
+                    created.plaintextSyncKey.fill(0)
+                }
+            }
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            syncKeyEnvelopeExists = true,
+                            syncKeyUnlocked = true,
+                            syncKeyStatus = "Encrypted sync key created and saved. Keep your recovery passphrase safe; it cannot be recovered by SpaceDrive."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            syncKeyStatus = failure.message ?: "Could not create the encrypted sync key."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun unlockSyncKeyRecovery(passphrase: String) {
+        if (_uiState.value.accountBusy) return
+        val userId = _uiState.value.accountUserId
+        if (userId.isNullOrBlank()) {
+            _uiState.update { it.copy(syncKeyStatus = "Sign in to unlock encrypted sync.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(accountBusy = true, syncKeyStatus = "Unlocking your encrypted sync key…") }
+            val result = runCatching {
+                val session = withContext(Dispatchers.IO) { loadSupabaseAccountSession() }
+                    ?: error("Sign in again to unlock encrypted sync.")
+                val deviceSession = requireDeviceSession(session)
+                val envelope = supabaseAuthClient.getSyncKeyEnvelope(session, deviceSession)
+                    .getOrThrow()
+                    ?: error("No sync key has been created for this account yet.")
+
+                val recovered = UserSyncKeyCrypto.unwrapEnvelope(userId, passphrase, envelope)
+                try {
+                    val encoded = java.util.Base64.getEncoder().encodeToString(recovered)
+                    withContext(Dispatchers.IO) {
+                        repository.saveSetting(syncKeySettingKey(userId), encoded)
+                    }
+                } finally {
+                    recovered.fill(0)
+                }
+            }
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            syncKeyEnvelopeExists = true,
+                            syncKeyUnlocked = true,
+                            syncKeyStatus = "Recovery accepted. The encrypted sync key is now unlocked on this device."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            syncKeyStatus = failure.message ?: "Could not unlock the sync key."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun syncKeySettingKey(userId: String) = "spacedrive_user_sync_key_v1:$userId"
+
+    private suspend fun registerCurrentSupabaseDevice(
+        session: SupabaseAccountSession
+    ): SupabaseDevice {
+        val localDeviceId = repository.loadSetting("spacedrive_device_identity_v1")
+            ?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
+            ?: UUID.randomUUID().toString().also {
+                repository.saveSetting("spacedrive_device_identity_v1", it)
+            }
+        val fingerprint = SupabaseEndpointRules.sha256("spacedrive-device-v1:$localDeviceId")
+        val displayName = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .take(80)
+            .ifBlank { "Android device" }
+        return supabaseAuthClient.registerDevice(
+            session = session,
+            deviceFingerprintHash = fingerprint,
+            displayName = displayName,
+            appVersion = BuildConfig.VERSION_NAME
+        ).getOrThrow()
+    }
+
+    private suspend fun saveSupabaseAccountSession(session: SupabaseAccountSession) {
+        val encoded = JSONObject()
+            .put("access_token", session.accessToken)
+            .put("refresh_token", session.refreshToken)
+            .put("user_id", session.userId)
+            .put("email", session.email)
+            .put("expires_at_ms", session.expiresAtMs)
+            .put("device_session_id", session.deviceSessionId)
+            .put("device_proof", session.deviceProof)
+            .put("device_session_expires_at_ms", session.deviceSessionExpiresAtMs)
+            .toString()
+        repository.saveSetting("supabase_account_session_v1", encoded)
+    }
+
+    private suspend fun loadSupabaseAccountSession(): SupabaseAccountSession? {
+        val encoded = repository.loadSetting("supabase_account_session_v1")
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val value = JSONObject(encoded)
+            SupabaseAccountSession(
+                accessToken = value.getString("access_token"),
+                refreshToken = value.getString("refresh_token"),
+                userId = value.getString("user_id"),
+                email = value.optString("email"),
+                expiresAtMs = value.getLong("expires_at_ms"),
+                deviceSessionId = value.optString("device_session_id").takeIf { it.isNotBlank() && it != "null" },
+                deviceProof = value.optString("device_proof").takeIf { it.isNotBlank() && it != "null" },
+                deviceSessionExpiresAtMs = value.optLong("device_session_expires_at_ms").takeIf { it > 0L }
+            )
+        }.getOrNull()
+    }
+
+    private fun requireDeviceSession(session: SupabaseAccountSession): SupabaseDeviceSession {
+        val id = session.deviceSessionId
+            ?: throw IllegalStateException("This device has no active SpaceDrive device session. Sign in again.")
+        val proof = session.deviceProof
+            ?: throw IllegalStateException("This device has no active SpaceDrive device proof. Sign in again.")
+        val expiresAt = session.deviceSessionExpiresAtMs ?: 0L
+        require(expiresAt > System.currentTimeMillis()) {
+            "This device session has expired. Sign in again to renew device access."
+        }
+        return SupabaseDeviceSession(id, proof, expiresAt)
+    }
+
+    private suspend fun clearSupabaseAccountSession() {
+        repository.saveSetting("supabase_account_session_v1", "")
+    }
+
     fun setAiRoutingMode(mode: AiRoutingMode) {
         _uiState.update { it.copy(aiRoutingMode = mode) }
         viewModelScope.launch(Dispatchers.IO) {
@@ -646,9 +1392,19 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
-        _uiState.update { it.copy(cloudAiEnabled = enabled) }
+        val consentExpiry = CloudConsentPolicy.expiryFor(
+            enabled = enabled,
+            nowMs = System.currentTimeMillis()
+        )
+        _uiState.update {
+            it.copy(
+                cloudAiEnabled = enabled,
+                cloudAiConsentExpiresAtMs = consentExpiry
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             repository.saveSetting("cloud_ai_enabled", enabled.toString())
+            repository.saveSetting("cloud_ai_consent_expires_at_ms", consentExpiry.toString())
         }
     }
 

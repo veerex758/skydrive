@@ -1,4 +1,6 @@
 import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.Base64
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -16,30 +18,104 @@ val hasReleaseSigning = listOf(
     releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+fun buildConfigString(value: String): String {
+    val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"" + escaped + "\""
+}
+
+fun validatedPlanEndpoint(rawValue: String, environment: String): String {
+    if (rawValue.isBlank()) return ""
+    val endpoint = rawValue.trim()
+    val uri = runCatching { URI(endpoint) }.getOrNull()
+    require(
+        uri != null &&
+            uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() &&
+            uri.rawUserInfo == null &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            uri.path == "/api/v1/plan"
+    ) {
+        "SPACEDRIVE_CLOUD_AI_URL for " + environment + " must be an HTTPS /api/v1/plan endpoint without credentials, query parameters or fragments."
+    }
+    return uri.toASCIIString()
+}
+
+fun validateSupabaseConfiguration(url: String, anonKey: String, environment: String) {
+    require(url.isBlank() == anonKey.isBlank()) {
+        "Configure both Supabase URL and public anon/publishable key for " + environment + ", or leave both empty."
+    }
+    if (url.isBlank()) return
+
+    val uri = runCatching { URI(url.trim()) }.getOrNull()
+    require(
+        uri != null &&
+            uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() &&
+            uri.rawUserInfo == null &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            (uri.path.isNullOrEmpty() || uri.path == "/")
+    ) {
+        "The Supabase project URL for " + environment + " must be HTTPS without credentials, paths, query parameters or fragments."
+    }
+
+    require(!anonKey.startsWith("sb_secret_", ignoreCase = true)) {
+        "A Supabase secret key must never be embedded in an Android build."
+    }
+    val parts = anonKey.split(".")
+    if (parts.size == 3) {
+        val payload = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
+        }.getOrNull().orEmpty()
+        val role = Regex("\"role\"\\s*:\\s*\"([^\"]+)\"")
+            .find(payload)
+            ?.groupValues
+            ?.getOrNull(1)
+        require(role != "service_role") {
+            "A Supabase service-role key must never be embedded in an Android build."
+        }
+    }
+}
+
+val previewCloudAiUrl = validatedPlanEndpoint(
+    providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL_PREVIEW").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL_PREVIEW").orNull
+        ?: providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull.orEmpty(),
+    "PREVIEW"
+)
+val productionCloudAiUrl = validatedPlanEndpoint(
+    providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL_PRODUCTION").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL_PRODUCTION").orNull.orEmpty(),
+    "PRODUCTION"
+)
+
+val previewSupabaseUrl =
+    providers.gradleProperty("SPACEDRIVE_SUPABASE_URL_PREVIEW").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_URL_PREVIEW").orNull
+        ?: providers.gradleProperty("SPACEDRIVE_SUPABASE_URL").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_URL").orNull.orEmpty()
+val previewSupabaseAnonKey =
+    providers.gradleProperty("SPACEDRIVE_SUPABASE_ANON_KEY_PREVIEW").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_ANON_KEY_PREVIEW").orNull
+        ?: providers.gradleProperty("SPACEDRIVE_SUPABASE_ANON_KEY").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_ANON_KEY").orNull.orEmpty()
+val productionSupabaseUrl =
+    providers.gradleProperty("SPACEDRIVE_SUPABASE_URL_PRODUCTION").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_URL_PRODUCTION").orNull.orEmpty()
+val productionSupabaseAnonKey =
+    providers.gradleProperty("SPACEDRIVE_SUPABASE_ANON_KEY_PRODUCTION").orNull
+        ?: providers.environmentVariable("SPACEDRIVE_SUPABASE_ANON_KEY_PRODUCTION").orNull.orEmpty()
+
+validateSupabaseConfiguration(previewSupabaseUrl, previewSupabaseAnonKey, "Preview")
+validateSupabaseConfiguration(productionSupabaseUrl, productionSupabaseAnonKey, "Production")
+
 android {
     namespace = "com.skydive.agent"
     compileSdk = 36
 
     defaultConfig {
-        // Public gateway URL. Provider credentials and beta tokens must never be compiled into the APK.
-        val configuredCloudAiUrl = providers.gradleProperty("SPACEDRIVE_CLOUD_AI_URL").orNull
-            ?: providers.environmentVariable("SPACEDRIVE_CLOUD_AI_URL").orNull
-        val cloudAiUrl = configuredCloudAiUrl?.takeIf { it.isNotBlank() }
-            ?: "https://spacedrive-n8op5fxaq-victor-35bc.vercel.app/api/v1/plan"
-        val cloudAiUri = runCatching { URI(cloudAiUrl) }.getOrNull()
-        require(
-            cloudAiUri != null &&
-                cloudAiUri.scheme.equals("https", ignoreCase = true) &&
-                !cloudAiUri.host.isNullOrBlank() &&
-                cloudAiUri.rawUserInfo == null &&
-                cloudAiUri.rawQuery == null &&
-                cloudAiUri.rawFragment == null &&
-                cloudAiUri.path == "/api/v1/plan"
-        ) {
-            "SPACEDRIVE_CLOUD_AI_URL must be an HTTPS /api/v1/plan endpoint without embedded credentials, query parameters or fragments."
-        }
-        val escapedCloudAiUrl = cloudAiUrl.replace("\\", "\\\\").replace("\"", "\\\"")
-        buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", "\"$escapedCloudAiUrl\"")
         applicationId = "com.skydive.agent"
         minSdk = 26
         targetSdk = 36
@@ -63,8 +139,16 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", buildConfigString(previewCloudAiUrl))
+            buildConfigField("String", "SPACEDRIVE_SUPABASE_URL", buildConfigString(previewSupabaseUrl))
+            buildConfigField("String", "SPACEDRIVE_SUPABASE_ANON_KEY", buildConfigString(previewSupabaseAnonKey))
         }
         release {
+            // Release builds never inherit Preview. Cloud features remain off until
+            // an explicitly verified Production endpoint and project are configured.
+            buildConfigField("String", "SPACEDRIVE_CLOUD_AI_URL", buildConfigString(productionCloudAiUrl))
+            buildConfigField("String", "SPACEDRIVE_SUPABASE_URL", buildConfigString(productionSupabaseUrl))
+            buildConfigField("String", "SPACEDRIVE_SUPABASE_ANON_KEY", buildConfigString(productionSupabaseAnonKey))
             isMinifyEnabled = true
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")

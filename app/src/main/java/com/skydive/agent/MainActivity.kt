@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import com.skydive.agent.core.AuditEvent
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
 import com.skydive.agent.core.PlanParser
@@ -153,12 +154,14 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
         }
     ) { padding ->
         when (Destination.valueOf(selected)) {
-            Destination.ASSISTANT -> AssistantScreen(
-                Modifier.padding(padding),
-                state,
+            Destination.ASSISTANT -> SpaceDriveDashboard(
+                state = state,
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
-                onOpenModels = { selected = Destination.MODELS.name }
+                onOpenTasks = { selected = Destination.TASKS.name },
+                onOpenModels = { selected = Destination.MODELS.name },
+                onOpenActivity = { selected = Destination.ACTIVITY.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.TASKS -> TasksScreen(
                 Modifier.padding(padding),
@@ -181,7 +184,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onRefresh = viewModel::refreshDeviceProfile
             )
             Destination.ACTIVITY -> ActivityScreen(
-                Modifier.padding(padding), state.tasks, state.notes
+                Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
             )
             Destination.SETTINGS -> SettingsScreen(
                 Modifier.padding(padding),
@@ -192,7 +195,16 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onConnectCloud = viewModel::connectCloudDevice,
                 onDisconnectCloud = viewModel::removeCloudAccessToken,
                 onTestCloudConnection = viewModel::testCloudConnection,
-                onClearHistory = viewModel::clearHistory
+                onClearHistory = viewModel::clearHistory,
+                onCreateAccount = viewModel::createSupabaseAccount,
+                onSignInAccount = viewModel::signInSupabaseAccount,
+                onSignOutAccount = viewModel::signOutSupabaseAccount,
+                onRefreshDevices = viewModel::refreshSupabaseDevices,
+                onRevokeDevice = viewModel::revokeSupabaseDevice,
+                onCreateSyncKey = viewModel::createSyncKeyRecovery,
+                onUnlockSyncKey = viewModel::unlockSyncKeyRecovery,
+                onSyncNow = viewModel::syncNow,
+                onResolveSyncConflict = viewModel::resolveSyncConflict
             )
         }
     }
@@ -664,7 +676,8 @@ private fun ModelsScreen(
 private fun ActivityScreen(
     modifier: Modifier,
     tasks: List<TaskRecord>,
-    notes: List<PrivateNote>
+    notes: List<PrivateNote>,
+    auditEvents: List<AuditEvent>
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -676,8 +689,8 @@ private fun ActivityScreen(
             "Activity",
             "Task requests, approval receipts and private notes are stored encrypted on this device."
         )
-        if (tasks.isEmpty() && notes.isEmpty()) {
-            EmptyState("No activity yet", "Saved tasks and local notes will appear here.")
+        if (tasks.isEmpty() && notes.isEmpty() && auditEvents.isEmpty()) {
+            EmptyState("No activity yet", "Saved tasks, security events and local notes will appear here.")
         }
         if (tasks.isNotEmpty()) {
             Eyebrow("TASK HISTORY")
@@ -700,6 +713,30 @@ private fun ActivityScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+        }
+        if (auditEvents.isNotEmpty()) {
+            Eyebrow("SECURITY & PERMISSION HISTORY")
+            auditEvents.forEach { event ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            event.eventType.replace('_', ' '),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(event.details, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            formatDate(event.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -735,12 +772,30 @@ private fun SettingsScreen(
     onConnectCloud: (String) -> Unit,
     onDisconnectCloud: () -> Unit,
     onTestCloudConnection: () -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    onCreateAccount: (String, String) -> Unit,
+    onSignInAccount: (String, String) -> Unit,
+    onSignOutAccount: () -> Unit,
+    onRefreshDevices: () -> Unit,
+    onRevokeDevice: (String) -> Unit,
+    onCreateSyncKey: (String) -> Unit,
+    onUnlockSyncKey: (String) -> Unit,
+    onSyncNow: () -> Unit,
+    onResolveSyncConflict: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     var showPermissions by remember { mutableStateOf(false) }
     var pairingCode by rememberSaveable { mutableStateOf("") }
+    var accountEmail by rememberSaveable { mutableStateOf("") }
+    var accountPassword by remember { mutableStateOf("") }
+    var syncRecoveryPassphrase by remember { mutableStateOf("") }
+    LaunchedEffect(state.accountEmail) {
+        if (!state.accountEmail.isNullOrBlank()) accountEmail = state.accountEmail
+    }
+    LaunchedEffect(state.accountUserId, state.syncKeyEnvelopeExists, state.syncKeyUnlocked) {
+        syncRecoveryPassphrase = ""
+    }
     LaunchedEffect(state.cloudTokenSaved) {
         if (state.cloudTokenSaved) pairingCode = ""
     }
@@ -767,6 +822,250 @@ private fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = state.darkTheme, onCheckedChange = onThemeChange)
+        }
+
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("SPACEDRIVE ACCOUNT")
+                Text(
+                    "Use one account to register and manage your trusted Android devices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (state.accountUserId != null) {
+                    Text(state.accountEmail.orEmpty(), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        state.accountStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onRefreshDevices,
+                            enabled = !state.accountBusy,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Refresh devices") }
+                        Button(
+                            onClick = onSignOutAccount,
+                            enabled = !state.accountBusy,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Sign out") }
+                    }
+                    Card(
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Eyebrow("ENCRYPTED SYNC KEY")
+                            Text(
+                                if (state.syncKeyEnvelopeExists) {
+                                    "Your sync key is wrapped with a recovery passphrase. Use the same passphrase when setting up another device."
+                                } else {
+                                    "Create a recovery passphrase to protect the key used for future cross-device synchronization."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!state.syncKeyUnlocked) {
+                                OutlinedTextField(
+                                    value = syncRecoveryPassphrase,
+                                    onValueChange = { syncRecoveryPassphrase = it.take(128) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    label = {
+                                        Text(
+                                            if (state.syncKeyEnvelopeExists) "Recovery passphrase"
+                                            else "Create recovery passphrase · 12+ characters"
+                                        )
+                                    },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    enabled = !state.accountBusy
+                                )
+                                Button(
+                                    onClick = {
+                                        val passphrase = syncRecoveryPassphrase
+                                        syncRecoveryPassphrase = ""
+                                        if (state.syncKeyEnvelopeExists) onUnlockSyncKey(passphrase)
+                                        else onCreateSyncKey(passphrase)
+                                    },
+                                    enabled = !state.accountBusy &&
+                                        syncRecoveryPassphrase.length >= 12,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (state.syncKeyEnvelopeExists) "Unlock sync key" else "Create encrypted sync key")
+                                }
+                            } else {
+                                Text(
+                                    "Sync key unlocked on this device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                state.syncKeyStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "SpaceDrive never uploads this passphrase or the unwrapped key. Save the passphrase somewhere secure; it cannot be reset by SpaceDrive.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (state.syncKeyUnlocked) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onSyncNow,
+                                enabled = !state.syncBusy && !state.accountBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (state.syncBusy) "Synchronizing…" else "Sync now")
+                            }
+                            if (state.syncBusy) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Text(
+                                state.syncStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.pendingSyncConflicts > 0) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (state.pendingSyncConflicts > 0) {
+                                Text(
+                                    "Some records changed on more than one device. Both encrypted versions are preserved. Choose which version to keep for each record.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                state.syncConflicts.forEach { conflict ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Column(
+                                            Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                conflict.entityType.uppercase() + " · " + conflict.entityId.take(8),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                "Local expected version " + conflict.expectedVersion +
+                                                    "; server version " + conflict.actualVersion,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { onResolveSyncConflict(conflict.id, true) },
+                                                    enabled = !state.syncBusy,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { Text("Keep this device") }
+                                                Button(
+                                                    onClick = { onResolveSyncConflict(conflict.id, false) },
+                                                    enabled = !state.syncBusy,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { Text("Use remote") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (state.accountDeviceId == null) {
+                        Text(
+                            "This account is signed in, but this phone is not registered. Cloud sync remains unavailable.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (state.accountDevices.isNotEmpty()) {
+                        Eyebrow("REGISTERED DEVICES")
+                        state.accountDevices.forEach { device ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(device.displayName, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (device.revokedAt != null) "Revoked"
+                                        else if (device.id == state.accountDeviceId) "This device · active"
+                                        else "Active · " + device.platform,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (device.revokedAt == null) {
+                                    TextButton(
+                                        onClick = { onRevokeDevice(device.id) },
+                                        enabled = !state.accountBusy
+                                    ) { Text("Revoke") }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = accountEmail,
+                        onValueChange = { accountEmail = it.take(254) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Email address") },
+                        enabled = state.accountConfigured && !state.accountBusy
+                    )
+                    OutlinedTextField(
+                        value = accountPassword,
+                        onValueChange = { accountPassword = it.take(128) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Password · at least 8 characters") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = state.accountConfigured && !state.accountBusy
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onCreateAccount(accountEmail.trim(), accountPassword)
+                                accountPassword = ""
+                            },
+                            enabled = state.accountConfigured && !state.accountBusy &&
+                                accountEmail.isNotBlank() && accountPassword.length >= 8,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Create account") }
+                        Button(
+                            onClick = {
+                                onSignInAccount(accountEmail.trim(), accountPassword)
+                                accountPassword = ""
+                            },
+                            enabled = state.accountConfigured && !state.accountBusy &&
+                                accountEmail.isNotBlank() && accountPassword.length >= 8,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Sign in") }
+                    }
+                    Text(
+                        state.accountStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.accountConfigured) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -811,7 +1110,7 @@ private fun SettingsScreen(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Allow cloud AI automatically", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing.",
+                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing. Consent expires after 30 days and can be revoked at any time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
