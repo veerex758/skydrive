@@ -35,9 +35,9 @@ class DeviceDiagnosticsFormatterTest {
     fun diagnosticsRetryPolicyIsBounded() {
         assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(0))
         assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(1))
-        assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(2))
+        assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(2))
         assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(3))
-        assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(4))
+        assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(-1))
     }
 
     @Test

@@ -27,9 +27,11 @@ data class DeviceDiagnosticsFacts(
 )
 
 object DeviceDiagnosticsRetryPolicy {
-    const val MAX_RETRIES = 3
+    const val MAX_ATTEMPTS = 3
 
-    fun shouldRetry(runAttemptCount: Int): Boolean = runAttemptCount in 0 until MAX_RETRIES
+    // WorkManager starts at attempt 0; allow a retry only while fewer than
+    // three total attempts have been made.
+    fun shouldRetry(runAttemptCount: Int): Boolean = runAttemptCount in 0 until (MAX_ATTEMPTS - 1)
 }
 
 object DeviceDiagnosticsFormatter {
@@ -113,7 +115,6 @@ class DeviceDiagnosticsWorker(
     }
 
     companion object {
-        const val MAX_STORAGE_RETRIES = 3
         const val KEY_PROGRESS = "progress_percent"
         const val KEY_STATUS = "status"
         const val KEY_REPORT_FILE = "report_file"
