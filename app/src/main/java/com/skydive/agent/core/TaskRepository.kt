@@ -545,14 +545,14 @@ class TaskRepository(
                 "Approved task step no longer exists."
             )
 
-        if (step.capability != CapabilityId.SAVE_LOCAL_NOTE) {
+        if (!LocalBackgroundExecutionPolicy.isAllowed(step.capability)) {
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.UNSUPPORTED,
                 "Only private local-note saves are allowed in background execution."
             )
         }
 
-        val noteId = "agent-note:$taskId:$stepId"
+        val noteId = LocalBackgroundExecutionPolicy.deterministicNoteId(taskId, stepId)
         if (step.status == StepStatus.VERIFIED) {
             val saved = noteDao.findById(noteId)
             return@withTransaction if (
@@ -593,7 +593,7 @@ class TaskRepository(
         }
 
         val noteText = step.value
-        if (noteText.isNullOrBlank() || noteText.length > 4_000) {
+        if (!LocalBackgroundExecutionPolicy.isValidNote(noteText)) {
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.UNSUPPORTED,
                 "The note is empty or exceeds the 4,000-character execution limit."
@@ -609,6 +609,30 @@ class TaskRepository(
         }
 
         val now = System.currentTimeMillis()
+        val attemptedPlan = current.plan.copy(
+            steps = current.plan.steps.map { candidate ->
+                if (candidate.id == stepId) {
+                    candidate.copy(
+                        status = StepStatus.ATTEMPTED,
+                        resultMessage = "User-approved local operation started."
+                    )
+                } else candidate
+            }
+        )
+        taskDao.upsert(
+            entity.copy(
+                encryptedPlan = vault.encrypt(PlanParser.encode(attemptedPlan)),
+                state = TaskState.RUNNING.name,
+                updatedAt = now
+            )
+        )
+        auditDao.insert(
+            auditEvent(
+                eventType = "STEP_ATTEMPTED",
+                taskId = taskId,
+                details = "stepId=$stepId;execution=local-transaction"
+            )
+        )
         if (existingNote == null) {
             noteDao.insert(
                 NoteEntity(

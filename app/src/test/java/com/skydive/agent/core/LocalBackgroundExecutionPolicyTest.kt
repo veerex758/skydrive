@@ -36,3 +36,14 @@ class LocalBackgroundExecutionPolicyTest {
         assertFalse(LocalBackgroundExecutionPolicy.isValidNote("x".repeat(4_001)))
     }
 }
+
+class ApprovedLocalStepRetryPolicyTest {
+    @Test
+    fun retriesAreBoundedToThreeTotalAttempts() {
+        assertTrue(com.skydive.agent.operations.ApprovedLocalStepRetryPolicy.shouldRetry(0))
+        assertTrue(com.skydive.agent.operations.ApprovedLocalStepRetryPolicy.shouldRetry(1))
+        assertFalse(com.skydive.agent.operations.ApprovedLocalStepRetryPolicy.shouldRetry(2))
+        assertFalse(com.skydive.agent.operations.ApprovedLocalStepRetryPolicy.shouldRetry(3))
+        assertFalse(com.skydive.agent.operations.ApprovedLocalStepRetryPolicy.shouldRetry(-1))
+    }
+}
