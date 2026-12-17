@@ -26,6 +26,12 @@ data class DeviceDiagnosticsFacts(
     val capturedAtUtc: String
 )
 
+object DeviceDiagnosticsRetryPolicy {
+    const val MAX_RETRIES = 3
+
+    fun shouldRetry(runAttemptCount: Int): Boolean = runAttemptCount in 0 until MAX_RETRIES
+}
+
 object DeviceDiagnosticsFormatter {
     fun format(facts: DeviceDiagnosticsFacts): String = buildString {
         appendLine("SpaceDrive device diagnostics")
@@ -91,13 +97,23 @@ class DeviceDiagnosticsWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (storageFailure: IOException) {
-            Result.retry()
+            if (DeviceDiagnosticsRetryPolicy.shouldRetry(runAttemptCount)) {
+                Result.retry()
+            } else {
+                Result.failure(
+                    workDataOf(
+                        KEY_ERROR to "STORAGE_RETRY_LIMIT",
+                        KEY_STATUS to "Diagnostics stopped after the bounded storage retry limit."
+                    )
+                )
+            }
         } catch (failure: Exception) {
             Result.failure(workDataOf(KEY_ERROR to failure.javaClass.simpleName))
         }
     }
 
     companion object {
+        const val MAX_STORAGE_RETRIES = 3
         const val KEY_PROGRESS = "progress_percent"
         const val KEY_STATUS = "status"
         const val KEY_REPORT_FILE = "report_file"

@@ -30,6 +30,16 @@ class DeviceDiagnosticsFormatterTest {
         assertFalse(report.contains("IMEI"))
     }
 
+ 
+    @Test
+    fun diagnosticsRetryPolicyIsBounded() {
+        assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(0))
+        assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(1))
+        assertTrue(DeviceDiagnosticsRetryPolicy.shouldRetry(2))
+        assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(3))
+        assertFalse(DeviceDiagnosticsRetryPolicy.shouldRetry(4))
+    }
+
     @Test
     fun emptyAbiListIsRepresentedSafely() {
         val report = DeviceDiagnosticsFormatter.format(
