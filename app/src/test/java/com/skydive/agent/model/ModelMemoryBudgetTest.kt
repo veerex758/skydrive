@@ -19,7 +19,7 @@ class ModelMemoryBudgetTest {
 
     @Test
     fun androidReserveUsesTheMostConservativeOfThresholdMinimumAndRamFraction() {
-        val budget = ModelMemoryBudget.estimate(totalRamMb = 8192L, androidLowMemoryThresholdMb = 700L)
+        val budget = ModelMemoryBudget.estimate(totalRamMb = 4096L, androidLowMemoryThresholdMb = 700L)
         assertEquals(828L, budget.androidReserveMb)
         assertEquals(
             budget.workingSetMb + budget.safetyMarginMb + budget.androidReserveMb,
