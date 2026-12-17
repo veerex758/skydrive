@@ -1,5 +1,6 @@
 package com.skydive.agent.core
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import com.google.ai.edge.litertlm.Backend
@@ -16,9 +17,13 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import com.skydive.agent.model.DeviceProfiler
+import com.skydive.agent.model.ModelMemoryBudget
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 data class ModelGeneration(
     val text: String,
@@ -28,7 +33,7 @@ data class ModelGeneration(
 )
 
 interface LocalModelEngine : Closeable {
-    suspend fun load(modelFile: File): Result<Long>
+    suspend fun load(modelFile: File, maxContextTokens: Int): Result<Long>
     suspend fun generate(systemPrompt: String, prompt: String): Result<ModelGeneration>
     suspend fun unload(): Result<Unit>
     fun cancelCurrentGeneration()
@@ -54,38 +59,103 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
     override val isLoaded: Boolean
         get() = engine != null
 
-    override suspend fun load(modelFile: File): Result<Long> = withContext(dispatcher) {
+    override suspend fun load(modelFile: File, maxContextTokens: Int): Result<Long> = withContext(dispatcher) {
         if (!modelFile.isFile) {
             return@withContext Result.failure(IllegalStateException("Model file not found."))
         }
         if (engine != null) return@withContext Result.success(0L)
+        if (maxContextTokens !in ModelMemoryBudget.SUPPORTED_CONTEXTS) {
+            return@withContext Result.failure(IllegalArgumentException("SpaceDrive selected an unsupported local-model context."))
+        }
+
+        // The ViewModel preflights the model before calling this method. Re-check
+        // immediately before native allocation because Android memory can change.
+        val profile = runCatching { DeviceProfiler.inspect(appContext) }.getOrElse {
+            return@withContext Result.failure(
+                IllegalStateException("Android memory diagnostics are unavailable; the local model was not loaded.", it)
+            )
+        }
+        val recommendation = DeviceProfiler.runtimeSelection(profile)
+        val availableContext = recommendation.contextTokens
+            ?: return@withContext Result.failure(IllegalStateException(recommendation.reason))
+        val effectiveContext = minOf(maxContextTokens, availableContext)
 
         val started = SystemClock.elapsedRealtime()
+        val pressure = AtomicReference<String?>(null)
+        val monitorExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "spacedrive-memory-guard").apply {
+                priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+            }
+        }
+        val monitor = monitorExecutor.scheduleAtFixedRate(
+            {
+                currentMemoryPressureReason()?.let { pressure.compareAndSet(null, it) }
+            },
+            0L,
+            MEMORY_MONITOR_INTERVAL_MS,
+            TimeUnit.MILLISECONDS
+        )
+        var candidate: Engine? = null
+        var initialized = false
         try {
-            val candidate = Engine(
+            candidate = Engine(
                 EngineConfig(
                     modelPath = modelFile.absolutePath,
                     backend = Backend.CPU(),
-                    cacheDir = appContext.cacheDir.absolutePath
+                    cacheDir = appContext.cacheDir.absolutePath,
+                    maxNumTokens = effectiveContext
                 )
             )
             candidate.initialize()
+            initialized = true
+
+            // Release a successfully initialized engine if the OS reports pressure
+            // while native weights and buffers are being allocated.
+            val pressureReason = pressure.get() ?: currentMemoryPressureReason()
+            if (pressureReason != null) {
+                runCatching { candidate.close() }
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        pressureReason + " SpaceDrive released the model and kept lightweight mode available."
+                    )
+                )
+            }
+
             engine = candidate
             Result.success(SystemClock.elapsedRealtime() - started)
         } catch (memory: OutOfMemoryError) {
-            // A failed native allocation must be surfaced to the UI rather than crashing
-            // through the coroutine boundary. The process may still need memory pressure relief.
+            // LiteRT-LM instances whose initialize() failed must not be closed.
+            engine = null
             Result.failure(
                 IllegalStateException(
-                    "The device ran out of memory while loading Qwen3. Unload other apps and use lightweight mode on this device.",
+                    "Android could not allocate enough memory for Qwen3. The model remains unloaded and lightweight mode is available.",
                     memory
                 )
             )
         } catch (exception: Exception) {
-            // LiteRT-LM documents that an Engine with failed initialize() must not be closed.
+            if (initialized) runCatching { candidate?.close() }
+            engine = null
             Result.failure(exception)
+        } finally {
+            monitor.cancel(true)
+            monitorExecutor.shutdownNow()
         }
     }
+
+    private fun currentMemoryPressureReason(): String? = runCatching {
+        val manager = appContext.getSystemService(ActivityManager::class.java)
+        val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        val availableMb = memory.availMem / (1024L * 1024L)
+        val protectedFloorMb = memory.threshold / (1024L * 1024L) + MEMORY_PRESSURE_HEADROOM_MB
+        when {
+            memory.lowMemory ->
+                "Android reported system-wide low memory during model initialization."
+            availableMb < protectedFloorMb ->
+                "Available physical RAM fell to " + availableMb +
+                    " MB, near Android's protected low-memory threshold."
+            else -> null
+        }
+    }.getOrNull()
 
     override suspend fun generate(
         systemPrompt: String,
@@ -188,5 +258,7 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
 
     private companion object {
         const val GENERATION_TIMEOUT_MS = 120_000L
+        const val MEMORY_MONITOR_INTERVAL_MS = 250L
+        const val MEMORY_PRESSURE_HEADROOM_MB = 128L
     }
 }
