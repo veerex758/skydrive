@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SPACEDRIVE_CLOUD_AI_URL: ${{ vars.SPACEDRIVE_CLOUD_AI_URL }}
+      SPACEDRIVE_CLOUD_AI_URL: https://spacedrive-n8op5fxaq-victor-35bc.vercel.app/api/v1/plan
       SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
       SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
       SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
