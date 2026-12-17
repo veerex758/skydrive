@@ -1,10 +1,10 @@
-package com.spacedrive.agent.model
+package com.skydive.agent.model
 
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import com.spacedrive.agent.core.ModelGeneration
+import com.skydive.agent.core.ModelGeneration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
