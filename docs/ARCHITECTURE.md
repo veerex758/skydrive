@@ -40,7 +40,9 @@ The Android manifest declares package visibility only for the same fixed support
 
 ## Low-memory profile
 
-The first target is the Infinix X6525D, Android 14, with 4 GB RAM reported by the user. The app measures actual memory on-device before model loading. The current guard requires at least 2,200 MB available RAM; model loading can still fail on real hardware and must be benchmarked. Model files are not bundled in the APK.
+The first target is the Infinix X6525D, Android 14, with 4 GB RAM reported by the user. The app measures available RAM, Android app memory class, app PSS, storage and thermal state before model loading. The full-model preflight currently requires at least 2,200 MB available RAM and a 512 MB Android app memory class; these are conservative compatibility heuristics informed by published reference measurements, not verified minimum runtime requirements for the Infinix. A native allocation can still fail after preflight, and that failure is surfaced to the UI. Model files are not bundled in the APK.
+
+When the full model is incompatible, TaskPlanner can use a deterministic lightweight local fallback for five narrowly defined requests: open Settings, save a private note, search Maps, open a validated HTTPS URL, and prepare the phone dialer. This path uses fixed rules, not generative AI; it rejects unsupported or ambiguous requests and still requires the existing per-step user approval. It is available in Automatic and Local only modes, but never overrides Cloud only mode.
 
 ## Recovery and trust
 
