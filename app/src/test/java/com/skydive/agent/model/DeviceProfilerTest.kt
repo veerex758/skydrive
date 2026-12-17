@@ -38,6 +38,14 @@ class DeviceProfilerTest {
     }
 
     @Test
+    fun blocksFullModelWhenAndroidAppMemoryClassIsTooSmall() {
+        val reason = DeviceProfiler.modelLoadBlockReason(
+            profile().copy(appHeapClassMb = DeviceProfiler.MINIMUM_APP_HEAP_CLASS_FOR_MODEL_MB - 1)
+        )
+        assertTrue(reason?.contains("app memory class") == true)
+    }
+
+    @Test
     fun allowsPreflightAtRamAndStorageThresholdWhenCool() {
         assertNull(DeviceProfiler.modelLoadBlockReason(profile()))
     }
