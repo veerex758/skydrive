@@ -46,6 +46,7 @@ const routePaths = [
   ["/api/v1/auth/revoke:", "cloud/api/v1/auth/revoke.ts"],
   ["/api/v1/plan:", "cloud/api/v1/plan.ts"],
   ["/api/v1/coding/run:", "cloud/api/v1/coding/run.ts"],
+  ["/api/v1/browser/inspect:", "cloud/api/v1/browser/inspect.ts"],
 ];
 for (const [specPath, sourcePath] of routePaths) {
   const normalizedPath = specPath.slice(0, -1);
@@ -66,6 +67,13 @@ if (!codingRoute.includes('SPACEDRIVE_CODING_SANDBOX_ENABLED !== "true"')) {
 }
 if (!codingRoute.includes("CODE_RUN_LIMITS.maxOutputBytes")) {
   fail("coding runner must enforce bounded command output");
+}
+const browserRoute = read("cloud/api/v1/browser/inspect.ts");
+if (!browserRoute.includes("SPACEDRIVE_BROWSER_SANDBOX_ENABLED !== \"true\"") ||
+    !browserRoute.includes("SPACEDRIVE_BROWSER_SANDBOX_SNAPSHOT_ID") ||
+    !browserRoute.includes("networkPolicy: { allow: [validation.hostname] }") ||
+    !browserRoute.includes("persistent: false")) {
+  fail("browser inspector must be disabled by default, host-restricted and ephemeral");
 }
 if (contract.properties.steps.maxItems !== 5 || contract.properties.steps.minItems !== 1) {
   fail("shared task-plan schema must bound plan steps to 1..5");

@@ -71,7 +71,7 @@ export function createAccessToken(
     sub: subject,
     sid: sessionId,
     device_id: deviceId,
-    scope: "plan:create coding:run",
+    scope: "plan:create coding:run browser:inspect",
     iat: now,
     exp: now + ACCESS_TOKEN_TTL_SECONDS,
     jti: randomUUID(),

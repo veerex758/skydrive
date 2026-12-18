@@ -6,6 +6,9 @@
     },
     "api/v1/coding/run.ts": {
       "maxDuration": 60
+    },
+    "api/v1/browser/inspect.ts": {
+      "maxDuration": 60
     }
   }
 }

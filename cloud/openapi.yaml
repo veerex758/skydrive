@@ -146,6 +146,32 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/browser/inspect:
+    post:
+      operationId: inspectPublicWebsite
+      summary: Inspect a public HTTPS page in an ephemeral, host-restricted browser.
+      description: Requires browser:inspect device scope and explicit per-request approval. No login cookies or stored browser profile are used.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [schema, approved, url]
+              properties:
+                schema: { type: string, const: spacedrive.browser-inspect.v1 }
+                approved: { type: boolean, const: true }
+                url: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        "200":
+          description: Bounded accessibility snapshot from a public page.
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { description: A browser run is already active for this device. }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /api/v1/plan:
     post:
       operationId: createTaskPlan

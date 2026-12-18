@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "contract:check": "node scripts/check-contracts.mjs",
     "db:migration:check": "node scripts/check-spacedrive-migration.mjs",
-    "test:coding": "node --experimental-strip-types scripts/check-coding-runner.mjs"
+    "test:coding": "node --experimental-strip-types scripts/check-coding-runner.mjs",
+    "test:browser": "node --experimental-strip-types scripts/check-browser-contract.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -17,6 +18,7 @@
     "yaml": "^2.9.1"
   },
   "dependencies": {
-    "@vercel/sandbox": "5.4.0"
+    "@vercel/sandbox": "5.4.0",
+    "@agent-browser/sandbox": "0.45.1"
   }
 }
