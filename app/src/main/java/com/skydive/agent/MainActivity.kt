@@ -81,6 +81,8 @@ import com.skydive.agent.core.RiskLevel
 import com.skydive.agent.core.SpaceDriveUiState
 import com.skydive.agent.core.SpaceDriveViewModel
 import com.skydive.agent.core.StepStatus
+import com.skydive.agent.core.TaskDependencyPolicy
+import com.skydive.agent.core.StepReadiness
 import com.skydive.agent.core.TaskRecord
 import com.skydive.agent.ui.theme.SpaceDriveTheme
 import java.text.SimpleDateFormat
