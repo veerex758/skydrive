@@ -42,6 +42,12 @@ fun LiveOperationsScreen(
     val workInfos by remember(workManager) {
         workManager.getWorkInfosForUniqueWorkFlow(BackgroundOperations.DEVICE_DIAGNOSTICS_NAME)
     }.collectAsState(initial = emptyList())
+    val managedWorkInfos by remember(workManager) {
+        workManager.getWorkInfosByTagFlow(BackgroundOperations.SPACEDRIVE_OPERATION_TAG)
+    }.collectAsState(initial = emptyList())
+    val localStepWorkInfos = managedWorkInfos
+        .filter { info -> info.tags.any { it.startsWith("spacedrive-local-note:") } }
+        .sortedByDescending { it.id.toString() }
     val latest = workInfos.lastOrNull()
     val workState = latest?.state
     val busy = workState == WorkInfo.State.ENQUEUED ||
@@ -59,7 +65,7 @@ fun LiveOperationsScreen(
         Text("LIVE OPERATIONS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         Text("See what SpaceDrive is doing", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Background tasks are persisted by Android WorkManager. This first operation collects a privacy-limited device report; it does not control other apps or the phone.",
+            "WorkManager shows queued and running background work. Only approved local-note writes and privacy-limited diagnostics run here; actions that open another app stay in the foreground.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -111,6 +117,78 @@ fun LiveOperationsScreen(
                         enabled = busy,
                         modifier = Modifier.weight(1f)
                     ) { Text("Cancel") }
+                }
+            }
+        }
+
+        Text("Approved background steps", style = MaterialTheme.typography.titleMedium)
+        if (localStepWorkInfos.isEmpty()) {
+            Text(
+                "No approved local actions are queued or running.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            localStepWorkInfos.take(6).forEach { info ->
+                val taskId = info.inputData.getString(
+                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_TASK_ID
+                ).orEmpty()
+                val stepId = info.inputData.getString(
+                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_STEP_ID
+                ).orEmpty()
+                val progress = info.progress.getInt(
+                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_PROGRESS,
+                    0
+                )
+                val status = info.progress.getString(
+                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_STATUS
+                ) ?: info.outputData.getString(
+                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_STATUS
+                )
+                val active = info.state == WorkInfo.State.ENQUEUED ||
+                    info.state == WorkInfo.State.RUNNING ||
+                    info.state == WorkInfo.State.BLOCKED
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text("Private local-note operation", style = MaterialTheme.typography.titleSmall)
+                        Text("Task: " + taskId.take(8) + " · Step: " + stepId.take(8), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            when (info.state) {
+                                WorkInfo.State.ENQUEUED -> "Queued by Android."
+                                WorkInfo.State.RUNNING -> "Running · $progress%."
+                                WorkInfo.State.BLOCKED -> "Waiting for a device prerequisite."
+                                WorkInfo.State.SUCCEEDED -> "Completed."
+                                WorkInfo.State.FAILED -> "Failed. The note is not reported as saved."
+                                WorkInfo.State.CANCELLED -> "Cancelled."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (active) LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!status.isNullOrBlank()) {
+                            Text(status, style = MaterialTheme.typography.labelSmall)
+                        }
+                        val error = info.outputData.getString(
+                            com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_ERROR
+                        )
+                        if (!error.isNullOrBlank()) {
+                            Text("Failure category: " + error, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (active) {
+                            OutlinedButton(
+                                onClick = { workManager.cancelWorkById(info.id) },
+                                enabled = !emergencyStopActive
+                            ) { Text("Cancel operation") }
+                        }
+                    }
                 }
             }
         }
