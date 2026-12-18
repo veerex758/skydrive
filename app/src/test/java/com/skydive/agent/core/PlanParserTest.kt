@@ -118,7 +118,7 @@ class PlanParserTest {
             ],"limitations":[]}"""
         )
     }
-\n    @Test
+    @Test
     fun approvalHashDoesNotChangeWhenReceiptStatusChanges() {
         val plan = PlanParser.parse(
             """{"summary":"Open settings","steps":[{"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"settings"}],"limitations":[]}"""
