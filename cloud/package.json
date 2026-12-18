@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "contract:check": "node scripts/check-contracts.mjs",
-    "db:migration:check": "node scripts/check-spacedrive-migration.mjs"
+    "db:migration:check": "node scripts/check-spacedrive-migration.mjs",
+    "test:coding": "node --experimental-strip-types scripts/check-coding-runner.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
