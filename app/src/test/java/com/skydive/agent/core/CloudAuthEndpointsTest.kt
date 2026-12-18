@@ -24,6 +24,26 @@ class CloudAuthEndpointsTest {
     }
 
     @Test
+    fun codeRunnerEndpointUsesTheValidatedCloudOrigin() {
+        assertEquals(
+            "https://api.example.test:8443/api/v1/coding/run",
+            CloudAuthEndpoints.codingRunForPlanEndpoint(
+                "https://api.example.test:8443/api/v1/plan"
+            )
+        )
+    }
+
+    @Test
+    fun codeRunnerRejectsUntrustedPlanEndpoints() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.codingRunForPlanEndpoint("http://api.example.test/api/v1/plan")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudAuthEndpoints.codingRunForPlanEndpoint("https://api.example.test/api/v1/plan?token=x")
+        }
+    }
+
+    @Test
     fun healthEndpointUsesTheValidatedCloudOrigin() {
         assertEquals(
             "https://api.example.test:8443/api/v1/health",
