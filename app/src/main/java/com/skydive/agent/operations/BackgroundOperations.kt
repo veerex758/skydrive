@@ -58,6 +58,13 @@ object BackgroundOperations {
         )
     }
 
+    fun cancelApprovedLocalNote(context: Context, taskId: String, stepId: String) {
+        if (taskId.isBlank() || stepId.isBlank()) return
+        WorkManager.getInstance(context).cancelUniqueWork(
+            "spacedrive-local-note:$taskId:$stepId"
+        )
+    }
+
     fun cancelDeviceDiagnostics(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(DEVICE_DIAGNOSTICS_NAME)
     }
