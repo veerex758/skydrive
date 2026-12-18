@@ -130,12 +130,14 @@ fun LiveOperationsScreen(
             )
         } else {
             localStepWorkInfos.take(6).forEach { info ->
-                val taskId = info.inputData.getString(
-                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_TASK_ID
-                ).orEmpty()
-                val stepId = info.inputData.getString(
-                    com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_STEP_ID
-                ).orEmpty()
+                val operationTag = info.tags.firstOrNull {
+                    it.startsWith("spacedrive-local-note:")
+                }.orEmpty()
+                val operationParts = operationTag
+                    .removePrefix("spacedrive-local-note:")
+                    .split(":", limit = 2)
+                val taskId = operationParts.getOrNull(0).orEmpty()
+                val stepId = operationParts.getOrNull(1).orEmpty()
                 val progress = info.progress.getInt(
                     com.skydive.agent.operations.ApprovedLocalStepWorker.KEY_PROGRESS,
                     0

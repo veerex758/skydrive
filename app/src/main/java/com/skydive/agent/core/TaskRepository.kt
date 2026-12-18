@@ -619,8 +619,13 @@ class TaskRepository(
             )
         }
 
+        val validatedNoteText = noteText
+            ?: return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.UNSUPPORTED,
+                "The approved note content is missing."
+            )
         val existingNote = noteDao.findById(noteId)
-        if (existingNote != null && vault.decrypt(existingNote.encryptedText) != noteText) {
+        if (existingNote != null && vault.decrypt(existingNote.encryptedText) != validatedNoteText) {
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.NOT_APPROVED,
                 "A conflicting note receipt exists. No existing data was overwritten."
@@ -656,7 +661,7 @@ class TaskRepository(
             noteDao.insert(
                 NoteEntity(
                     id = noteId,
-                    encryptedText = vault.encrypt(noteText),
+                    encryptedText = vault.encrypt(validatedNoteText),
                     createdAt = now
                 )
             )
@@ -700,7 +705,7 @@ class TaskRepository(
             auditEvent(
                 eventType = "APPROVED_LOCAL_NOTE_SAVED",
                 taskId = taskId,
-                details = "stepId=$stepId;noteId=$noteId;characterCount=${noteText.length}"
+                details = "stepId=$stepId;noteId=$noteId;characterCount=${validatedNoteText.length}"
             )
         )
 

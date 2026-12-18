@@ -97,8 +97,8 @@ class CloudTaskPlanner(
             val runEndpoint = CloudAuthEndpoints.codingRunForPlanEndpoint(endpoint)
             connection = URL(runEndpoint).openConnection() as? HttpsURLConnection
                 ?: throw IllegalStateException("The code runner requires HTTPS.")
+            currentCoroutineContext().ensureActive()
             synchronized(codeConnectionLock) {
-                currentCoroutineContext().ensureActive()
                 check(activeCodeConnection == null) { "A coding run is already active." }
                 activeCodeConnection = connection
             }
