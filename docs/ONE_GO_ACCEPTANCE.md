@@ -34,7 +34,7 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 | 07 Memory/context | Search, edit and delete notes; relevant local context improves local planning; cloud request excludes private memory. |
 | 08 Planning/execution | Ordered dependency graph, approval gating, verified prerequisites, handoff attestation, persisted task/step checkpoints, cancellation, retry bounds, process-death recovery and uncertain outcome handling. |
 | 09 Android device control | Only supported Android API/intent handoffs; deny unsupported actions and verify permission prompts. No generic tapping or silent capture. |
-| 10 Files/storage | User-selected import/export, size limits, rename/delete path confinement, private storage and backup/restore. |
+| 10 Files/storage | User-selected import/export, content search, bounded TXT/Markdown/CSV create/edit, private-bucket moves, size limits and path confinement; separately validate bulk backup/restore and sensitive-folder protection. |
 | 11 Camera/media | Visible camera preview, explicit capture, separate audio consent, stop-on-navigation and private media storage. |
 | 12 Background work | WorkManager persistence, bounded retry, cancellation, resource constraints, visible progress and restart reconciliation. |
 | 13 Voice | Push-to-talk, local speech recognition where available, language/voice selection and interrupt/stop behavior. |

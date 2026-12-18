@@ -5,6 +5,10 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 data class PrivateFileEntry(
@@ -17,6 +21,7 @@ data class PrivateFileEntry(
 
 object PrivateFileStore {
     const val MAX_IMPORT_BYTES = 50L * 1024L * 1024L
+    const val MAX_TEXT_DOCUMENT_BYTES = 1L * 1024L * 1024L
     private val allowedBuckets = setOf("media", "operations", "imported")
 
     fun list(context: Context): List<PrivateFileEntry> {
@@ -62,6 +67,110 @@ object PrivateFileStore {
         } catch (failure: Exception) {
             temporary.delete()
             throw failure
+        }
+    }
+
+    fun search(context: Context, query: String): List<PrivateFileEntry> {
+        val cleanQuery = query.trim()
+        require(cleanQuery.length <= 120) { "File search is limited to 120 characters." }
+        val entries = list(context).take(200)
+        if (cleanQuery.isBlank()) return entries
+        return entries.filter { entry ->
+            entry.name.contains(cleanQuery, ignoreCase = true) ||
+                entry.bucket.contains(cleanQuery, ignoreCase = true) ||
+                (PrivateTextDocumentPolicy.isEditableName(entry.name) &&
+                    runCatching {
+                        readTextDocument(context, entry.bucket, entry.name)
+                            .contains(cleanQuery, ignoreCase = true)
+                    }.getOrDefault(false))
+        }
+    }
+
+    fun createTextDocument(
+        context: Context,
+        bucket: String,
+        rawName: String,
+        content: String
+    ): PrivateFileEntry {
+        val safeName = PrivateTextDocumentPolicy.normalizeName(sanitizeFileName(rawName))
+        val bytes = PrivateTextDocumentPolicy.encode(content)
+        val directory = bucketDirectory(context, bucket)
+        val target = uniqueFile(directory, safeName)
+        val temporary = File(directory, ".create-" + UUID.randomUUID() + ".partial")
+        try {
+            temporary.writeBytes(bytes)
+            moveAtomically(temporary, target, replace = false)
+            return target.toEntry(bucket)
+        } catch (failure: Exception) {
+            temporary.delete()
+            throw failure
+        }
+    }
+
+    fun readTextDocument(context: Context, bucket: String, name: String): String {
+        val file = resolve(context, bucket, name)
+        require(PrivateTextDocumentPolicy.isEditableName(file.name)) {
+            "Only TXT, Markdown and CSV documents can be edited in SpaceDrive."
+        }
+        require(file.length() <= MAX_TEXT_DOCUMENT_BYTES) {
+            "This text document exceeds the 1 MB editing limit."
+        }
+        return String(file.readBytes(), StandardCharsets.UTF_8)
+    }
+
+    fun updateTextDocument(
+        context: Context,
+        bucket: String,
+        name: String,
+        content: String
+    ): PrivateFileEntry {
+        val source = resolve(context, bucket, name)
+        require(PrivateTextDocumentPolicy.isEditableName(source.name)) {
+            "Only TXT, Markdown and CSV documents can be edited in SpaceDrive."
+        }
+        val bytes = PrivateTextDocumentPolicy.encode(content)
+        val temporary = File(source.parentFile, ".edit-" + UUID.randomUUID() + ".partial")
+        try {
+            temporary.writeBytes(bytes)
+            moveAtomically(temporary, source, replace = true)
+            return source.toEntry(bucket)
+        } catch (failure: Exception) {
+            temporary.delete()
+            throw failure
+        }
+    }
+
+    fun move(
+        context: Context,
+        sourceBucket: String,
+        name: String,
+        destinationBucket: String
+    ): PrivateFileEntry {
+        val source = resolve(context, sourceBucket, name)
+        val destination = bucketDirectory(context, destinationBucket).canonicalFile
+        if (source.parentFile == destination) return source.toEntry(sourceBucket)
+        val target = File(destination, source.name).canonicalFile
+        require(target.parentFile == destination) { "The destination path is invalid." }
+        require(!target.exists()) { "A file with that name already exists in the destination." }
+        moveAtomically(source, target, replace = false)
+        return target.toEntry(destinationBucket)
+    }
+
+    private fun moveAtomically(source: File, target: File, replace: Boolean) {
+        if (!replace) {
+            // Keep CREATE semantics: a concurrent file must never be overwritten.
+            Files.move(source.toPath(), target.toPath())
+            return
+        }
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
 

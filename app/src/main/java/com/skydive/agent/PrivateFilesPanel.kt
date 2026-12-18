@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.skydive.agent.files.PrivateFileEntry
 import com.skydive.agent.files.PrivateFileStore
+import com.skydive.agent.files.PrivateTextDocumentPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,10 +45,24 @@ fun PrivateFilesPanel() {
     var renameValue by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<PrivateFileEntry?>(null) }
     var pendingExport by remember { mutableStateOf<PrivateFileEntry?>(null) }
+    var pendingMove by remember { mutableStateOf<PrivateFileEntry?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showTextEditor by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<PrivateFileEntry?>(null) }
+    var editorName by remember { mutableStateOf("") }
+    var editorContent by remember { mutableStateOf("") }
 
     fun refresh() {
         scope.launch {
-            entries = withContext(Dispatchers.IO) { PrivateFileStore.list(context) }
+            entries = withContext(Dispatchers.IO) {
+                PrivateFileStore.search(context, searchQuery)
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(searchQuery) {
+        entries = withContext(Dispatchers.IO) {
+            PrivateFileStore.search(context, searchQuery)
         }
     }
 
@@ -97,17 +112,34 @@ fun PrivateFilesPanel() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "Only SpaceDrive media, diagnostics and files you explicitly import are listed. No broad storage permission is used.",
+            "Only SpaceDrive media, diagnostics and files you explicitly import or create are listed. No broad storage permission is used.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it.take(120) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search private files") },
+            placeholder = { Text("Name or text in TXT, MD and CSV files") }
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
+            Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
                 Text("Import file")
             }
-            OutlinedButton(onClick = { refresh() }) { Text("Refresh") }
+            OutlinedButton(
+                onClick = {
+                    editingEntry = null
+                    editorName = ""
+                    editorContent = ""
+                    showTextEditor = true
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("New text file") }
         }
-        Text("Import limit: 50 MB per file. Supported private categories: media, diagnostics and imported documents.",
+        OutlinedButton(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh files") }
+        Text("Import limit: 50 MB per file. Editable text documents: TXT, Markdown and CSV up to 1 MB. Files remain inside app-private storage.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (entries.isEmpty()) {
@@ -151,10 +183,146 @@ fun PrivateFilesPanel() {
                             modifier = Modifier.weight(1f)
                         ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (PrivateTextDocumentPolicy.isEditableName(entry.name)) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                PrivateFileStore.readTextDocument(context, entry.bucket, entry.name)
+                                            }
+                                        }.onSuccess { content ->
+                                            editingEntry = entry
+                                            editorName = entry.name
+                                            editorContent = content
+                                            showTextEditor = true
+                                        }.onFailure {
+                                            status = it.message ?: "The document could not be opened."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Edit") }
+                        }
+                        OutlinedButton(
+                            onClick = { pendingMove = entry },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Move") }
+                    }
                 }
             }
         }
         Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    if (showTextEditor) {
+        AlertDialog(
+            onDismissRequest = { showTextEditor = false },
+            title = { Text(if (editingEntry == null) "Create text document" else "Edit text document") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editorName,
+                        onValueChange = { editorName = it.take(100) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("File name") },
+                        placeholder = { Text("project-notes.txt") }
+                    )
+                    OutlinedTextField(
+                        value = editorContent,
+                        onValueChange = { editorContent = it.take(1_000_000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 5,
+                        maxLines = 10,
+                        label = { Text("Document content") }
+                    )
+                    Text(
+                        editorContent.length.toString() + " characters · 1 MB UTF-8 limit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val current = editingEntry
+                        val name = editorName
+                        val content = editorContent
+                        showTextEditor = false
+                        scope.launch {
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    if (current == null) {
+                                        PrivateFileStore.createTextDocument(context, "imported", name, content)
+                                    } else {
+                                        require(name == current.name) {
+                                            "Rename the file separately before editing its contents."
+                                        }
+                                        PrivateFileStore.updateTextDocument(
+                                            context,
+                                            current.bucket,
+                                            current.name,
+                                            content
+                                        )
+                                    }
+                                }
+                            }
+                            result.onSuccess {
+                                status = if (current == null) "Created " + it.name else "Saved changes to " + it.name
+                                editingEntry = null
+                                refresh()
+                            }.onFailure {
+                                status = it.message ?: "The text document could not be saved."
+                            }
+                        }
+                    },
+                    enabled = editorName.isNotBlank() && editorContent.length <= 1_000_000
+                ) { Text("Save document") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTextEditor = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingMove?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingMove = null },
+            title = { Text("Move private file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Choose a private folder for " + entry.name + ".")
+                    listOf("imported", "operations", "media")
+                        .filterNot { it == entry.bucket }
+                        .forEach { destination ->
+                            OutlinedButton(
+                                onClick = {
+                                    pendingMove = null
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                PrivateFileStore.move(context, entry.bucket, entry.name, destination)
+                                            }
+                                        }.onSuccess {
+                                            status = "Moved " + it.name + " to " + destination + "."
+                                            refresh()
+                                        }.onFailure {
+                                            status = it.message ?: "The file could not be moved."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Move to " + destination) }
+                        }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingMove = null }) { Text("Cancel") }
+            }
+        )
     }
 
     pendingRename?.let { entry ->

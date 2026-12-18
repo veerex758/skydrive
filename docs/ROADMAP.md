@@ -83,7 +83,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Block approval until dependencies reach VERIFIED; HANDOFF_OPENED remains incomplete until the user confirms the external outcome.
 - [x] Keep the parent task in NEEDS_REVIEW after an external-app handoff; only verified or explicitly rejected steps may resolve the task as completed/rejected.
 - [x] Record user-confirmed handoff outcomes in encrypted task history and audit events.
-- [ ] Add a user-editable preferences/memory collection separate from notes and task history.
+- [x] Add a user-editable preferences, project context, facts and instructions collection separate from notes and task history.
 - [ ] Add generalized durable pause/resume, idempotency keys and compensation/recovery for every eligible operation.
 
 ## Phase 2 interaction and operations slice
@@ -94,7 +94,11 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Live Operations screen showing worker state and recent task history.
 - [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
 - [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
-- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, WorkManager recovery and process-death handling.
+- [x] Search file names and bounded TXT/Markdown/CSV content without broad storage permission.
+- [x] Create/edit TXT, Markdown and CSV documents with a strict 1 MB UTF-8 limit and atomic replacement where supported.
+- [x] Move private files between the app-managed media, operations and imported buckets without overwriting a destination file.
+- [ ] Encrypted bulk backup/restore for private files and sensitive-folder protection controls.
+- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, text edit/search/move, WorkManager recovery and process-death handling.
 - [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
 
 - [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.

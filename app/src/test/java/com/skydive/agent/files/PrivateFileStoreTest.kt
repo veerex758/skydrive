@@ -59,4 +59,36 @@ class PrivateFileStoreTest {
             BoundedFileCopy.copy(ByteArrayInputStream(byteArrayOf(1)), ByteArrayOutputStream(), 0L)
         }
     }
+    @Test
+    fun createsTxtExtensionWhenTheUserDoesNotProvideOne() {
+        assertEquals("notes.txt", PrivateTextDocumentPolicy.normalizeName("notes"))
+    }
+
+    @Test
+    fun editableDocumentNamesAreRestrictedToTextFormats() {
+        assertTrue(PrivateTextDocumentPolicy.isEditableName("notes.txt"))
+        assertTrue(PrivateTextDocumentPolicy.isEditableName("readme.md"))
+        assertTrue(PrivateTextDocumentPolicy.isEditableName("data.csv"))
+        assertThrows(IllegalArgumentException::class.java) {
+            PrivateTextDocumentPolicy.normalizeName("installer.apk")
+        }
+    }
+
+    @Test
+    fun textDocumentContentIsStrictlyLimitedToOneMegabyte() {
+        val exact = "a".repeat(1024 * 1024)
+        assertEquals(1024 * 1024, PrivateTextDocumentPolicy.encode(exact).size)
+        assertThrows(IllegalArgumentException::class.java) {
+            PrivateTextDocumentPolicy.encode(exact + "b")
+        }
+    }
+
+    @Test
+    fun textDocumentSizeIsMeasuredAsUtf8BytesNotCharacterCount() {
+        val content = "é".repeat(600_000)
+        assertThrows(IllegalArgumentException::class.java) {
+            PrivateTextDocumentPolicy.encode(content)
+        }
+    }
+
 }

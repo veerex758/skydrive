@@ -101,4 +101,8 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.
 
 
-An external-app handoff does not resolve its parent task. The task remains NEEDS_REVIEW until the user verifies the result in the target app and confirms it in SpaceDrive. Legacy records that were previously marked COMPLETED while containing an unconfirmed HANDOFF_OPENED step are reopened to NEEDS_REVIEW on app startup. Only VERIFIED or REJECTED outcomes can resolve the parent task; a user-confirmed handoff is recorded as a user attestation, not an independently verified app result.
+## Private file management increment
+
+The app-private file manager now searches file names and content in bounded TXT, Markdown and CSV files. It can create and edit those formats up to 1 MiB of UTF-8 content, and move files among the media, operations and imported buckets. Text updates are written to a temporary private file and atomically replaced where the filesystem supports it, with a replace fallback; create/move operations do not overwrite an existing destination. All paths continue to be resolved beneath the three allowlisted app-private directories. Imported files remain capped at 50 MiB.
+
+Bulk backup/restore, arbitrary folder trees and encrypted-at-rest media/file encryption are still open. This increment does not claim that media/imported files are protected by the Room Keystore encryption layer.
