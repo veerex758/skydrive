@@ -689,6 +689,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     repository.saveSetting("emergency_stop_active", "true")
                     repository.saveSetting("cloud_ai_enabled", "false")
                     repository.saveSetting("cloud_ai_consent_expires_at_ms", "0")
+                    repository.interruptAllApprovedSteps(
+                        "Emergency stop activated. Unattempted actions require approval again; attempted actions require outcome review."
+                    )
                 }.isSuccess
                 downloadId?.let { runCatching { downloads.cancelDownload(it) } }
                 val modelReleased = runCatching { localModel.unload().getOrThrow() }.isSuccess
@@ -913,6 +916,22 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         activeExecutionJobs[executionKey] = job
         job.start()
+    }
+
+    fun cancelLocalBackgroundStep(taskId: String, stepId: String) {
+        if (taskId.isBlank() || stepId.isBlank()) return
+        BackgroundOperations.cancelApprovedLocalNote(
+            getApplication<Application>(),
+            taskId,
+            stepId
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.interruptActiveStep(
+                taskId,
+                stepId,
+                "The user cancelled this background operation. Review and approve it again before retrying."
+            )
+        }
     }
 
     fun rejectStep(taskId: String, stepId: String) {
