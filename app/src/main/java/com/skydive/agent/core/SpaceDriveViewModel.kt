@@ -1078,6 +1078,71 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun pauseTask(taskId: String) {
+        if (blockIfStopped()) return
+        viewModelScope.launch {
+            runCatching {
+                val paused = withContext(Dispatchers.IO) {
+                    repository.pauseTask(taskId)
+                } ?: error("The approved task could not be paused.")
+                paused.plan.steps.filter {
+                    it.status == StepStatus.APPROVED &&
+                        it.capability == CapabilityId.SAVE_LOCAL_NOTE
+                }.forEach { step ->
+                    BackgroundOperations.cancelApprovedLocalNote(
+                        getApplication<Application>(),
+                        taskId,
+                        step.id
+                    )
+                }
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(planningError = failure.message ?: "The task could not be paused.")
+                }
+            }
+        }
+    }
+
+    fun resumeTask(taskId: String) {
+        if (blockIfStopped()) return
+        viewModelScope.launch {
+            runCatching {
+                val resumed = withContext(Dispatchers.IO) {
+                    repository.resumeTask(taskId)
+                } ?: error("The paused task could not be resumed.")
+                try {
+                    resumed.plan.steps.filter {
+                        it.status == StepStatus.APPROVED &&
+                            it.capability == CapabilityId.SAVE_LOCAL_NOTE
+                    }.forEach { step ->
+                        BackgroundOperations.enqueueApprovedLocalNote(
+                            getApplication<Application>(),
+                            taskId,
+                            step.id
+                        )
+                    }
+                } catch (enqueueFailure: Exception) {
+                    val paused = withContext(Dispatchers.IO) { repository.pauseTask(taskId) }
+                    paused?.plan?.steps?.filter {
+                        it.status == StepStatus.APPROVED &&
+                            it.capability == CapabilityId.SAVE_LOCAL_NOTE
+                    }?.forEach { step ->
+                        BackgroundOperations.cancelApprovedLocalNote(
+                            getApplication<Application>(),
+                            taskId,
+                            step.id
+                        )
+                    }
+                    throw enqueueFailure
+                }
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(planningError = failure.message ?: "The task could not be resumed.")
+                }
+            }
+        }
+    }
+
     fun updateLocalNote(noteId: String, text: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.updateLocalNote(noteId, text) }

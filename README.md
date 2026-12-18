@@ -34,6 +34,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - User-managed private memory supports Preference, Project, Fact and Instruction categories, create/edit/delete, encrypted Room storage, and end-to-end encrypted sync as the Supabase preference entity type
 - Private notes can be edited and deleted, with encrypted sync tombstones and audit events
 - Restart recovery returns approved-but-unattempted steps to review and marks attempted steps uncertain, invalidating prior approval hashes
+- Queued approved local-note background work can be paused and resumed with the same approval hash; work that has started or handed off is never represented as safely paused
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
 - User-started on-device speech recognition and offline TTS when an installed local voice exists

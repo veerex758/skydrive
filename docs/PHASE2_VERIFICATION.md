@@ -78,10 +78,13 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Keep local memory out of cloud planning requests; cloud receives only the current user task request.
 - [x] Add private-note editing and deletion with encrypted persistence, audit events and sync tombstones.
 - [x] Reconcile every interrupted task on app restart: unattempted approvals return to review; attempted operations become UNKNOWN and require outcome verification.
+- [x] Add a persisted pause/resume path for queued approved local-note work; keep approval hashes intact while paused and require re-review after restart.
 - [x] Add unit tests for memory ranking/bounds, plan proposal guards and task recovery outcomes.
 - [x] Add optional dependency references to the plan contract; validate earlier-step ordering and reject forward references.
 - [x] Block approval until dependencies reach VERIFIED; HANDOFF_OPENED remains incomplete until the user confirms the external outcome.
 - [x] Keep the parent task in NEEDS_REVIEW after an external-app handoff; only verified or explicitly rejected steps may resolve the task as completed/rejected.
+- [x] Add explicit pause/resume for queued, approved local-note background work; preserve the approval hash while paused, cancel the unique worker, and re-queue only the same approved step after resume.
+- [ ] Generalize pause/resume, durable checkpoints, idempotency and compensation across all eligible operation types.
 - [x] Record user-confirmed handoff outcomes in encrypted task history and audit events.
 - [x] Add a user-editable preferences, project context, facts and instructions collection separate from notes and task history.
 - [ ] Add generalized durable pause/resume, idempotency keys and compensation/recovery for every eligible operation.
@@ -91,6 +94,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] User-started Android on-device speech-to-text. Transcripts populate the request field and require review before submission. No online speech fallback is used.
 - [x] CameraX camera preview and explicit photo/video capture, with microphone audio disabled by default and a separate microphone permission.
 - [x] WorkManager-backed device-diagnostics job with persistent scheduling, progress, cancellation and an app-private report.
+- [x] Persisted pause/resume for approved local-note background work with approval-hash retention, worker cancellation, state-gated resume and restart-to-review safety.
 - [x] Live Operations screen showing worker state and recent task history.
 - [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
 - [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
@@ -106,10 +110,4 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.
 
 
-## Encrypted private-file backup and restore
-
-The Private Files panel can export and restore an encrypted archive for SpaceDrive-managed media, operations reports and imported documents. The backup envelope uses independently authenticated 1 MiB AES-256-GCM chunks, each with a fresh 12-byte nonce and authenticated sequence/length data. A final authenticated footer binds the chunk count and total plaintext length. The key is derived with 600,000-iteration PBKDF2-HMAC-SHA256 and a random 16-byte salt; the versioned header is authenticated as associated data. Chunking bounds cryptographic working memory on lower-memory phones and makes reordered or truncated records fail authentication. The user's 12–128 character backup passphrase is required for both export and restore; SpaceDrive cannot recover a forgotten passphrase.
-
-Restore authenticates/decrypts the complete archive to temporary app cache before reading its ZIP entries. Chunked encryption keeps cryptographic working memory bounded to roughly one encrypted and one plaintext chunk at a time. It validates every entry path, duplicate name, file count and declared size before staging any file. Extracted data is staged under app cache, each entry and the total expansion are bounded, and only then are files moved into the three allowlisted folders. Existing files are not overwritten; a restored name receives a unique suffix. Limits are 200 files, 50 MiB per file, 250 MiB total extracted content and 260 MiB compressed archive.
-
-This is intentionally a file-only backup. It does not include Room task history, private notes, saved agent memories, account credentials, sync-key recovery envelopes, installed models or cloud data. A full application-data backup/restore, sensitive-folder controls, encryption-at-rest for imported media and physical interrupted-restore tests remain open. The temporary ZIP is app-private cache data and is deleted after each operation; a process kill may leave cache files until Android clears the cache.
+Automated policy tests cover that a paused parent state blocks the worker, that resuming returns to APPROVED only with the same valid approval revision, and that stale/attempted steps remain blocked. Room transaction race tests and Android WorkManager instrumentation are still required before accepting pause/resume on a physical device.

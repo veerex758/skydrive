@@ -27,15 +27,17 @@ object TaskStateMachine {
         TaskState.DRAFT to setOf(TaskState.PLANNING, TaskState.CANCELLED),
         TaskState.PLANNING to setOf(TaskState.NEEDS_REVIEW, TaskState.FAILED, TaskState.CANCELLED),
         TaskState.NEEDS_REVIEW to setOf(TaskState.REJECTED, TaskState.DRAFT, TaskState.CANCELLED),
-        TaskState.APPROVED to setOf(TaskState.RUNNING, TaskState.CANCELLED),
+        TaskState.APPROVED to setOf(TaskState.RUNNING, TaskState.PAUSED, TaskState.CANCELLED),
         TaskState.RUNNING to setOf(TaskState.PAUSED, TaskState.CANCELLED, TaskState.COMPLETED, TaskState.FAILED, TaskState.UNCERTAIN),
-        TaskState.PAUSED to setOf(TaskState.RUNNING, TaskState.CANCELLED, TaskState.FAILED, TaskState.UNCERTAIN)
+        TaskState.PAUSED to setOf(TaskState.APPROVED, TaskState.RUNNING, TaskState.CANCELLED, TaskState.FAILED, TaskState.UNCERTAIN)
     )
 
     fun transition(task: ManagedTask, destination: TaskState): ManagedTask? {
         if (destination !in allowedTransitions[task.state].orEmpty()) return null
-        if (destination == TaskState.RUNNING && !task.hasCurrentApproval) return null
-        val retainApproval = destination == TaskState.RUNNING || destination == TaskState.PAUSED
+        if (destination in setOf(TaskState.APPROVED, TaskState.RUNNING, TaskState.PAUSED) &&
+            !task.hasCurrentApproval
+        ) return null
+        val retainApproval = destination in setOf(TaskState.APPROVED, TaskState.RUNNING, TaskState.PAUSED)
         return task.copy(
             state = destination,
             approvedRevision = if (retainApproval) task.approvedRevision else null

@@ -16,7 +16,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SPACEDRIVE_CLOUD_AI_URL_PREVIEW: https://spacedrive-4zp8tt65g-victor-35bc.vercel.app/api/v1/plan
       SPACEDRIVE_CLOUD_AI_URL_PRODUCTION: ${{ vars.SPACEDRIVE_CLOUD_AI_URL_PRODUCTION }}
@@ -79,6 +79,16 @@ jobs:
 
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace --info testDebugUnitTest
+
+      - name: Run Android instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle --no-daemon --stacktrace connectedDebugAndroidTest
 
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
@@ -150,4 +160,5 @@ jobs:
             app/build/outputs/apk/**/*.apk
             app/build/outputs/bundle/**/*.aab
             app/build/outputs/spacedrive-release-checksums.txt
+            app/build/reports/androidTests/connected/debug/**
           if-no-files-found: error

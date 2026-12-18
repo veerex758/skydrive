@@ -78,10 +78,13 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Keep local memory out of cloud planning requests; cloud receives only the current user task request.
 - [x] Add private-note editing and deletion with encrypted persistence, audit events and sync tombstones.
 - [x] Reconcile every interrupted task on app restart: unattempted approvals return to review; attempted operations become UNKNOWN and require outcome verification.
+- [x] Add a persisted pause/resume path for queued approved local-note work; keep approval hashes intact while paused and require re-review after restart.
 - [x] Add unit tests for memory ranking/bounds, plan proposal guards and task recovery outcomes.
 - [x] Add optional dependency references to the plan contract; validate earlier-step ordering and reject forward references.
 - [x] Block approval until dependencies reach VERIFIED; HANDOFF_OPENED remains incomplete until the user confirms the external outcome.
 - [x] Keep the parent task in NEEDS_REVIEW after an external-app handoff; only verified or explicitly rejected steps may resolve the task as completed/rejected.
+- [x] Add explicit pause/resume for queued, approved local-note background work; preserve the approval hash while paused, cancel the unique worker, and re-queue only the same approved step after resume.
+- [ ] Generalize pause/resume, durable checkpoints, idempotency and compensation across all eligible operation types.
 - [x] Record user-confirmed handoff outcomes in encrypted task history and audit events.
 - [x] Add a user-editable preferences, project context, facts and instructions collection separate from notes and task history.
 - [ ] Add generalized durable pause/resume, idempotency keys and compensation/recovery for every eligible operation.
@@ -91,6 +94,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] User-started Android on-device speech-to-text. Transcripts populate the request field and require review before submission. No online speech fallback is used.
 - [x] CameraX camera preview and explicit photo/video capture, with microphone audio disabled by default and a separate microphone permission.
 - [x] WorkManager-backed device-diagnostics job with persistent scheduling, progress, cancellation and an app-private report.
+- [x] Persisted pause/resume for approved local-note background work with approval-hash retention, worker cancellation, state-gated resume and restart-to-review safety.
 - [x] Live Operations screen showing worker state and recent task history.
 - [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
 - [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.

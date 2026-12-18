@@ -110,7 +110,9 @@ class TaskRecoveryPolicyTest {
             "Restart"
         )!!
 
+        assertEquals(TaskState.NEEDS_REVIEW, result.state)
         assertTrue(result.plan.steps.all { it.status != StepStatus.APPROVED })
+        assertEquals(StepStatus.AWAITING_APPROVAL, result.plan.steps.single().status)
         assertFalse(result.plan.steps.any { it.status == StepStatus.ATTEMPTED })
     }
 }

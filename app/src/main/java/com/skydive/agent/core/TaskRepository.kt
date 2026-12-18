@@ -542,6 +542,76 @@ class TaskRepository(
      * An approved-but-not-attempted step is returned to review; an attempted
      * step becomes UNKNOWN because an external side effect may already have happened.
      */
+    suspend fun pauseTask(taskId: String): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
+        val current = entity.toDomain()
+        require(TaskPausePolicy.canPause(current)) {
+            "Only currently approved, not-yet-attempted local-note work can be paused. Started actions and external handoffs must be reviewed."
+        }
+        val approvedSteps = TaskPausePolicy.approvedLocalSteps(current)
+        val managed = ManagedTask(
+            id = current.id,
+            request = current.request,
+            state = current.state,
+            planRevision = current.planRevision,
+            approvedRevision = current.approvedRevision
+        )
+        val paused = TaskStateMachine.transition(managed, TaskState.PAUSED)
+            ?: throw IllegalStateException("This task does not have a current approval to preserve.")
+        require(
+            current.approvedRevision == current.planRevision &&
+                current.approvedPlanHash == PlanParser.approvalHash(current.plan)
+        ) {
+            "The approved plan changed. Review it again before pausing."
+        }
+        val updated = entity.copy(
+            state = paused.state.name,
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+        )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "TASK_PAUSED",
+                taskId = taskId,
+                details = "approvedLocalSteps=" + approvedSteps.size + ";approvalRetained=true"
+            )
+        )
+        updated.toDomain()
+    }
+
+    suspend fun resumeTask(taskId: String): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
+        val current = entity.toDomain()
+        require(TaskPausePolicy.canResume(current)) {
+            "This task no longer has the same valid approval for queued local-note work. Review it again before continuing."
+        }
+        val approvedSteps = TaskPausePolicy.approvedLocalSteps(current)
+        val managed = ManagedTask(
+            id = current.id,
+            request = current.request,
+            state = current.state,
+            planRevision = current.planRevision,
+            approvedRevision = current.approvedRevision
+        )
+        val resumed = TaskStateMachine.transition(managed, TaskState.APPROVED)
+            ?: throw IllegalStateException("This paused task no longer has a valid approval.")
+        val updated = entity.copy(
+            state = resumed.state.name,
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+        )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "TASK_RESUMED",
+                taskId = taskId,
+                details = "approvedLocalSteps=" + approvedSteps.size + ";approvalRetained=true"
+            )
+        )
+        updated.toDomain()
+    }
+
     suspend fun interruptActiveStep(
         taskId: String,
         stepId: String,
@@ -550,6 +620,9 @@ class TaskRepository(
         val entity = taskDao.findById(taskId) ?: return null
         val current = entity.toDomain()
         val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        if (current.state == TaskState.PAUSED && matchingStep.status == StepStatus.APPROVED) {
+            return current
+        }
         val nextStatus = when (matchingStep.status) {
             StepStatus.APPROVED -> StepStatus.AWAITING_APPROVAL
             StepStatus.ATTEMPTED -> StepStatus.UNKNOWN

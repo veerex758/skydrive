@@ -84,6 +84,7 @@ import com.skydive.agent.core.StepStatus
 import com.skydive.agent.core.TaskDependencyPolicy
 import com.skydive.agent.core.StepReadiness
 import com.skydive.agent.core.TaskRecord
+import com.skydive.agent.core.TaskPausePolicy
 import com.skydive.agent.ui.theme.SpaceDriveTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -222,7 +223,9 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onReject = viewModel::rejectStep,
                 onRemove = viewModel::removeStep,
                 onDelete = viewModel::deleteTask,
-                onConfirmHandoff = viewModel::confirmHandoffOutcome
+                onConfirmHandoff = viewModel::confirmHandoffOutcome,
+                onPause = viewModel::pauseTask,
+                onResume = viewModel::resumeTask
             )
             Destination.MODELS -> ModelsScreen(
                 Modifier.padding(padding),
@@ -430,7 +433,9 @@ private fun TasksScreen(
     onReject: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
-    onConfirmHandoff: (String, String) -> Unit
+    onConfirmHandoff: (String, String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -442,7 +447,16 @@ private fun TasksScreen(
             EmptyState("No tasks yet", "Create a task in Assistant. Saved plans stay on this device.")
         } else {
             tasks.forEach { task ->
-                TaskCard(task, onApprove, onReject, onRemove, onDelete, onConfirmHandoff)
+                TaskCard(
+                    task,
+                    onApprove,
+                    onReject,
+                    onRemove,
+                    onDelete,
+                    onConfirmHandoff,
+                    onPause,
+                    onResume
+                )
             }
         }
     }
@@ -455,7 +469,9 @@ private fun TaskCard(
     onReject: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
-    onConfirmHandoff: (String, String) -> Unit
+    onConfirmHandoff: (String, String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit
 ) {
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
     var confirmHandoff by remember { mutableStateOf<PlanStep?>(null) }
@@ -474,6 +490,32 @@ private fun TaskCard(
             }
             Text(task.plan.summary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(task.request, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            if (TaskPausePolicy.canPause(task)) {
+                OutlinedButton(
+                    onClick = { onPause(task.id) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Pause queued local work")
+                }
+                Text(
+                    "This pauses only approved local-note work that has not started. External-app handoffs cannot be paused or replayed.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (TaskPausePolicy.canResume(task)) {
+                Button(
+                    onClick = { onResume(task.id) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Resume approved local work")
+                }
+                Text(
+                    "The original approval is retained. Resume re-queues only the same approved local-note steps; a restart returns unfinished approval to review.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             task.plan.steps.forEachIndexed { index, step ->
                 Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
@@ -554,10 +596,14 @@ private fun TaskCard(
                                     if (step.risk == RiskLevel.MEDIUM) confirmStep = step
                                     else onApprove(task.id, step.id)
                                 },
-                                enabled = readiness == StepReadiness.READY,
+                                enabled = readiness == StepReadiness.READY &&
+                                    task.state.name in setOf("NEEDS_REVIEW", "APPROVED"),
                                 modifier = Modifier.weight(1f)
                             ) { Text(approvalLabel(step)) }
-                            OutlinedButton(onClick = { onReject(task.id, step.id) }) {
+                            OutlinedButton(
+                                onClick = { onReject(task.id, step.id) },
+                                enabled = task.state.name in setOf("NEEDS_REVIEW", "APPROVED")
+                            ) {
                                 Text("Reject")
                             }
                         }
@@ -586,6 +632,12 @@ private fun TaskCard(
                         TextButton(onClick = { confirmHandoff = step }) {
                             Text("Review and confirm outcome")
                         }
+                    } else if (step.status == StepStatus.APPROVED && task.state.name == "PAUSED") {
+                        Text(
+                            "Approved but not started. This local operation is paused and will run only after you resume.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
                     } else if (step.status == StepStatus.APPROVED || step.status == StepStatus.ATTEMPTED) {
                         Text(
                             "Approved or attempted. SpaceDrive will not repeat this step automatically after an interruption.",

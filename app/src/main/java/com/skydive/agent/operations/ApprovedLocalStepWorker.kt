@@ -42,6 +42,22 @@ class ApprovedLocalStepWorker(
         }
 
         return try {
+            val savedTask = withContext(Dispatchers.IO) { repository.get(taskId) }
+                ?: return failure("TASK_NOT_FOUND", "The saved task no longer exists.")
+            val savedStep = savedTask.plan.steps.firstOrNull { it.id == stepId }
+                ?: return failure("STEP_NOT_FOUND", "The saved task step no longer exists.")
+            when (ApprovedLocalStepPausePolicy.evaluate(savedTask.state, savedStep.status)) {
+                ApprovedLocalStepPauseDecision.PAUSED -> {
+                    return Result.success(
+                        workDataOf(KEY_STATUS to "The approved local operation is paused and will not run until resumed.")
+                    )
+                }
+                ApprovedLocalStepPauseDecision.BLOCKED -> {
+                    return failure("APPROVAL_NOT_ACTIVE", "The task is no longer in its approved execution state.")
+                }
+                ApprovedLocalStepPauseDecision.RUNNABLE -> Unit
+            }
+
             setProgress(workDataOf(KEY_PROGRESS to 10, KEY_STATUS to "Checking saved safety state and approval"))
             val sharedPreferenceStop = runCatching {
                 applicationContext.getSharedPreferences(

@@ -20,6 +20,33 @@ class TaskLifecycleTest {
         val paused = TaskStateMachine.transition(running, TaskState.PAUSED)!!
         assertTrue(paused.hasCurrentApproval)
         assertEquals(TaskState.RUNNING, TaskStateMachine.transition(paused, TaskState.RUNNING)?.state)
+        assertEquals(TaskState.APPROVED, TaskStateMachine.transition(paused, TaskState.APPROVED)?.state)
+    }
+
+    @Test
+    fun approvedWorkCanPauseAndResumeWithoutLosingItsApproval() {
+        val reviewed = draft().copy(state = TaskState.NEEDS_REVIEW)
+        val approved = TaskStateMachine.approveReviewedPlan(reviewed)!!
+        val paused = TaskStateMachine.transition(approved, TaskState.PAUSED)!!
+        val resumed = TaskStateMachine.transition(paused, TaskState.APPROVED)!!
+
+        assertEquals(approved.approvedRevision, paused.approvedRevision)
+        assertEquals(approved.approvedRevision, resumed.approvedRevision)
+        assertTrue(paused.hasCurrentApproval)
+        assertTrue(resumed.hasCurrentApproval)
+    }
+
+    @Test
+    fun aTaskWithoutAnApprovalCannotBePaused() {
+        val invalidApprovedState = draft().copy(state = TaskState.APPROVED, approvedRevision = null)
+        assertNull(TaskStateMachine.transition(invalidApprovedState, TaskState.PAUSED))
+    }
+
+    @Test
+    fun aPausedTaskWithoutCurrentApprovalCannotResume() {
+        val paused = draft().copy(state = TaskState.PAUSED, approvedRevision = null)
+        assertNull(TaskStateMachine.transition(paused, TaskState.APPROVED))
+        assertNull(TaskStateMachine.transition(paused, TaskState.RUNNING))
     }
 
     @Test
