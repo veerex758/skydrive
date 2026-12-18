@@ -224,6 +224,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const runId = randomUUID();
+  const abortController = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
   let lockAcquired = false;
   let sandbox: Sandbox | undefined;
   const startedAt = Date.now();
@@ -244,6 +248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       networkPolicy: "deny-all",
       persistent: false,
       tags: { app: "spacedrive", purpose: "approved-code-run" },
+      signal: abortController.signal,
     });
 
     for (const directory of ensureDirectories(request.files)) {
@@ -266,6 +271,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       args: [entrypoint],
       cwd: "/vercel/sandbox/workspace",
       timeoutMs: COMMAND_TIMEOUT_MS,
+      signal: abortController.signal,
       stdout,
       stderr,
     });
@@ -283,7 +289,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       workspace: "ephemeral",
     });
   } catch {
-    return sendError(res, 502, "sandbox_execution_failed", "The isolated coding run could not be completed.");
+    if (!abortController.signal.aborted && !res.headersSent) {
+      return sendError(res, 502, "sandbox_execution_failed", "The isolated coding run could not be completed.");
+    }
   } finally {
     if (sandbox) {
       await sandbox.stop().catch(() => undefined);
