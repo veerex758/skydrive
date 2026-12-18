@@ -83,7 +83,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Block approval until dependencies reach VERIFIED; HANDOFF_OPENED remains incomplete until the user confirms the external outcome.
 - [x] Keep the parent task in NEEDS_REVIEW after an external-app handoff; only verified or explicitly rejected steps may resolve the task as completed/rejected.
 - [x] Record user-confirmed handoff outcomes in encrypted task history and audit events.
-- [ ] Add a user-editable preferences/memory collection separate from notes and task history.
+- [x] Add a user-editable preferences, project context, facts and instructions collection separate from notes and task history.
 - [ ] Add generalized durable pause/resume, idempotency keys and compensation/recovery for every eligible operation.
 
 ## Phase 2 interaction and operations slice
@@ -94,15 +94,22 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Live Operations screen showing worker state and recent task history.
 - [x] User-selected document import into SpaceDrive private storage with a strict 50 MB limit and safe file-name handling.
 - [x] Private file listing, rename, delete and user-selected export for SpaceDrive-owned media, reports and imported documents.
-- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, WorkManager recovery and process-death handling.
+- [x] Search file names and bounded TXT/Markdown/CSV content without broad storage permission.
+- [x] Create/edit TXT, Markdown and CSV documents with a strict 1 MB UTF-8 limit and atomic replacement where supported.
+- [x] Move private files between the app-managed media, operations and imported buckets without overwriting a destination file.
+- [x] Passphrase-encrypted backup/restore for managed media, diagnostics and imported files, with AES-256-GCM authentication, 600,000-iteration PBKDF2-HMAC-SHA256, path traversal protection, 200-file/50-MB-per-file/250-MB-total limits and collision-safe restore.
+- [ ] Full application-data backup/restore for Room tasks, notes, saved memories and recovery envelopes; sensitive-folder controls and encryption-at-rest for imported media also remain open.
+- [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, text edit/search/move, WorkManager recovery and process-death handling.
 - [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
 
 - [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.
 - [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.
 
 
-## Private file management increment
+## Encrypted private-file backup and restore
 
-The app-private file manager now searches file names and content in bounded TXT, Markdown and CSV files. It can create and edit those formats up to 1 MiB of UTF-8 content, and move files among the media, operations and imported buckets. Text updates are written to a temporary private file and atomically replaced where the filesystem supports it, with a replace fallback; create/move operations do not overwrite an existing destination. All paths continue to be resolved beneath the three allowlisted app-private directories. Imported files remain capped at 50 MiB.
+The Private Files panel can export and restore an encrypted archive for SpaceDrive-managed media, operations reports and imported documents. The backup envelope uses independently authenticated 1 MiB AES-256-GCM chunks, each with a fresh 12-byte nonce and authenticated sequence/length data. A final authenticated footer binds the chunk count and total plaintext length. The key is derived with 600,000-iteration PBKDF2-HMAC-SHA256 and a random 16-byte salt; the versioned header is authenticated as associated data. Chunking bounds cryptographic working memory on lower-memory phones and makes reordered or truncated records fail authentication. The user's 12–128 character backup passphrase is required for both export and restore; SpaceDrive cannot recover a forgotten passphrase.
 
-Bulk backup/restore, arbitrary folder trees and encrypted-at-rest media/file encryption are still open. This increment does not claim that media/imported files are protected by the Room Keystore encryption layer.
+Restore authenticates/decrypts the complete archive to temporary app cache before reading its ZIP entries. Chunked encryption keeps cryptographic working memory bounded to roughly one encrypted and one plaintext chunk at a time. It validates every entry path, duplicate name, file count and declared size before staging any file. Extracted data is staged under app cache, each entry and the total expansion are bounded, and only then are files moved into the three allowlisted folders. Existing files are not overwritten; a restored name receives a unique suffix. Limits are 200 files, 50 MiB per file, 250 MiB total extracted content and 260 MiB compressed archive.
+
+This is intentionally a file-only backup. It does not include Room task history, private notes, saved agent memories, account credentials, sync-key recovery envelopes, installed models or cloud data. A full application-data backup/restore, sensitive-folder controls, encryption-at-rest for imported media and physical interrupted-restore tests remain open. The temporary ZIP is app-private cache data and is deleted after each operation; a process kill may leave cache files until Android clears the cache.

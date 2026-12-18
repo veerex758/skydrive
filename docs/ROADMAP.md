@@ -97,7 +97,8 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Search file names and bounded TXT/Markdown/CSV content without broad storage permission.
 - [x] Create/edit TXT, Markdown and CSV documents with a strict 1 MB UTF-8 limit and atomic replacement where supported.
 - [x] Move private files between the app-managed media, operations and imported buckets without overwriting a destination file.
-- [ ] Encrypted bulk backup/restore for private files and sensitive-folder protection controls.
+- [x] Passphrase-encrypted backup/restore for managed media, diagnostics and imported files, with AES-256-GCM authentication, 600,000-iteration PBKDF2-HMAC-SHA256, path traversal protection, 200-file/50-MB-per-file/250-MB-total limits and collision-safe restore.
+- [ ] Full application-data backup/restore for Room tasks, notes, saved memories and recovery envelopes; sensitive-folder controls and encryption-at-rest for imported media also remain open.
 - [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, text edit/search/move, WorkManager recovery and process-death handling.
 - [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
 

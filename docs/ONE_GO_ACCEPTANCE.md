@@ -21,6 +21,7 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 - [ ] Browser inspection request-contract tests.
 - [ ] Cloud access-token signature, claims, refresh-token format and request-size tests.
 - [ ] Cloud and Android plan-dependency validation, including forward-reference rejection and blocked/verified handoff transitions.
+- [ ] Encrypted private-file backup/restore tests for wrong password, modified ciphertext, invalid ZIP paths, duplicate entries, zip bombs and collision-safe restore.
 - [ ] Android instrumentation/UI tests on an emulator.
 
 ## Twenty-stage product acceptance
@@ -30,13 +31,13 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 | 01 Foundation | Clean checkout, reproducible CI, branch/environment separation and contract checks. |
 | 02 Authentication/device identity | Signup/sign-in, one-time pairing, token refresh rotation, session revocation and second-device isolation. |
 | 03 Security/permissions | Per-step approval, stale-approval rejection, permission denial, expiry, emergency stop and audit trail. |
-| 04 Local data | Offline task/note access, encrypted Room storage, sync conflict, deletion tombstone and restore. |
+| 04 Local data | Offline task/note access, encrypted Room storage, sync conflict, deletion tombstone and full Room/key backup/restore. File-only encrypted backup is implemented separately; account/task-data restore remains open. |
 | 05 Unified agent runtime | Local/cloud routing, one planning entry point, strict proposal validation and no unverified success claims. |
 | 06 Model orchestration | Local-first route, explicit cloud-consent route, provider errors, rate limit and no silent provider fallback. |
 | 07 Memory/context | Search, edit and delete notes; relevant local context improves local planning; cloud request excludes private memory. |
 | 08 Planning/execution | Ordered dependency graph, approval gating, verified prerequisites, handoff attestation, persisted task/step checkpoints, cancellation, retry bounds, process-death recovery and uncertain outcome handling. |
 | 09 Android device control | Only supported Android API/intent handoffs; deny unsupported actions and verify permission prompts. No generic tapping or silent capture. |
-| 10 Files/storage | User-selected import/export, content search, bounded TXT/Markdown/CSV create/edit, private-bucket moves, size limits and path confinement; separately validate bulk backup/restore and sensitive-folder protection. |
+| 10 Files/storage | User-selected import/export, content search, bounded TXT/Markdown/CSV create/edit, private-bucket moves and passphrase-encrypted file backup/restore; separately validate physical restores, sensitive-folder protection and encryption-at-rest for managed media. |
 | 11 Camera/media | Visible camera preview, explicit capture, separate audio consent, stop-on-navigation and private media storage. |
 | 12 Background work | WorkManager persistence, bounded retry, cancellation, resource constraints, visible progress and restart reconciliation. |
 | 13 Voice | Push-to-talk, local speech recognition where available, language/voice selection and interrupt/stop behavior. |

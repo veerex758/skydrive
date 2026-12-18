@@ -40,6 +40,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - CameraX photo/video capture with visible preview, microphone audio off by default and app-private media storage
 - WorkManager-backed diagnostics with progress, cancellation and private report output
 - Scoped private file manager for SpaceDrive media, reports and user-selected imports/exports; searches file names and supported text-file contents, creates/edits bounded TXT/Markdown/CSV documents, and moves files between app-private folders
+- Passphrase-protected chunked AES-256-GCM backup/restore for SpaceDrive-managed media, reports and imported files, with an authenticated footer, PBKDF2-HMAC-SHA256 key derivation and strict archive/file/path limits; application task history and saved memories are not part of this file-only backup
 
 ## Important limitations
 

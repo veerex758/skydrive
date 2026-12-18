@@ -28,12 +28,16 @@ object PrivateFileStore {
         val root = context.filesDir.canonicalFile
         return allowedBuckets.flatMap { bucket ->
             val directory = File(root, bucket)
-            if (!directory.exists()) emptyList()
+            val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull()
+            if (!directory.exists() || canonicalDirectory != directory.absoluteFile) emptyList()
             else directory.listFiles().orEmpty()
                 .filter { file ->
                     file.isFile &&
                         !file.name.startsWith(".") &&
-                        runCatching { file.canonicalFile.parentFile == directory.canonicalFile }.getOrDefault(false)
+                        runCatching {
+                            file.canonicalFile == file.absoluteFile &&
+                                file.canonicalFile.parentFile == canonicalDirectory
+                        }.getOrDefault(false)
                 }
                 .map { file -> file.toEntry(bucket) }
         }.sortedByDescending { it.lastModifiedMs }
@@ -60,9 +64,7 @@ object PrivateFileStore {
                     copyBounded(source, destination, MAX_IMPORT_BYTES)
                 }
             }
-            if (!temporary.renameTo(target)) {
-                throw IOException("The imported document could not be moved into private storage.")
-            }
+            moveAtomically(temporary, target, replace = false)
             return target.toEntry("imported")
         } catch (failure: Exception) {
             temporary.delete()
@@ -174,6 +176,35 @@ object PrivateFileStore {
         }
     }
 
+    internal fun openReadStream(context: Context, bucket: String, name: String) =
+        resolve(context, bucket, name).inputStream()
+
+    internal fun restoreStagedFile(
+        context: Context,
+        bucket: String,
+        name: String,
+        stagedFile: File
+    ): PrivateFileEntry {
+        val directory = bucketDirectory(context, bucket)
+        val safeName = sanitizeFileName(name)
+        require(safeName == name && !name.startsWith('.')) { "The backup contains an unsafe file name." }
+        val stagedParent = stagedFile.canonicalFile.parentFile
+        require(
+            stagedFile.isFile &&
+                stagedParent != null &&
+                stagedParent.parentFile == context.cacheDir.canonicalFile &&
+                stagedParent.name.startsWith("spacedrive-restore-")
+        ) {
+            "The staged backup file is not inside SpaceDrive temporary storage."
+        }
+        require(stagedFile.length() <= MAX_IMPORT_BYTES) {
+            "A restored file exceeds the 50 MB per-file limit."
+        }
+        val target = uniqueFile(directory, safeName)
+        moveAtomically(stagedFile, target, replace = false)
+        return target.toEntry(bucket)
+    }
+
     fun exportDocument(context: Context, bucket: String, name: String, destination: Uri) {
         val source = resolve(context, bucket, name)
         val output = context.contentResolver.openOutputStream(destination, "wt")
@@ -193,7 +224,7 @@ object PrivateFileStore {
         val target = File(directory, safeName).canonicalFile
         require(target.parentFile == directory.canonicalFile) { "The new name is not valid." }
         require(!target.exists()) { "A file with that name already exists." }
-        if (!source.renameTo(target)) throw IOException("The file could not be renamed.")
+        moveAtomically(source, target, replace = false)
         return target.toEntry(bucket)
     }
 
@@ -219,8 +250,14 @@ object PrivateFileStore {
         val directory = bucketDirectory(context, bucket).canonicalFile
         val safeName = sanitizeFileName(name)
         require(safeName == name) { "The file name is not valid." }
-        val file = File(directory, safeName).canonicalFile
-        require(file.parentFile == directory && file.isFile && !file.name.startsWith(".")) {
+        val requestedFile = File(directory, safeName)
+        val file = requestedFile.canonicalFile
+        require(
+            file == requestedFile.absoluteFile &&
+                file.parentFile == directory &&
+                file.isFile &&
+                !file.name.startsWith(".")
+        ) {
             "The requested private file could not be found."
         }
         return file
@@ -233,7 +270,9 @@ object PrivateFileStore {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("The private file directory could not be created.")
         }
-        require(directory.canonicalFile.parentFile == root) { "The private file directory is invalid." }
+        require(directory.canonicalFile == directory.absoluteFile && directory.canonicalFile.parentFile == root) {
+            "The private file directory is invalid."
+        }
         return directory
     }
 

@@ -25,9 +25,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.skydive.agent.files.PrivateFileEntry
 import com.skydive.agent.files.PrivateFileStore
+import com.skydive.agent.files.PrivateBackupStore
 import com.skydive.agent.files.PrivateTextDocumentPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,6 +53,9 @@ fun PrivateFilesPanel() {
     var editingEntry by remember { mutableStateOf<PrivateFileEntry?>(null) }
     var editorName by remember { mutableStateOf("") }
     var editorContent by remember { mutableStateOf("") }
+    var backupPassphrase by remember { mutableStateOf("") }
+    var backupPassphraseConfirmation by remember { mutableStateOf("") }
+    var backupBusy by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -79,6 +84,62 @@ fun PrivateFilesPanel() {
                     }
                     .onFailure { status = it.message ?: "The document could not be imported." }
             }
+        }
+    }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val passphrase = backupPassphrase
+        backupPassphrase = ""
+        backupPassphraseConfirmation = ""
+        if (uri != null) {
+            scope.launch {
+                status = "Creating encrypted backup…"
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        PrivateBackupStore.exportEncrypted(context, uri, passphrase)
+                    }
+                }.onSuccess { result ->
+                    status = "Encrypted backup exported: " + result.fileCount +
+                        " files · " + formatBytes(result.totalBytes) + "."
+                }.onFailure { failure ->
+                    status = failure.message ?: "The encrypted backup could not be created."
+                }
+                backupBusy = false
+            }
+        } else {
+            status = "Backup export cancelled."
+            backupBusy = false
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val passphrase = backupPassphrase
+        backupPassphrase = ""
+        backupPassphraseConfirmation = ""
+        if (uri != null) {
+            scope.launch {
+                status = "Authenticating and restoring encrypted backup…"
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        PrivateBackupStore.restoreEncrypted(context, uri, passphrase)
+                    }
+                }.onSuccess { result ->
+                    status = "Encrypted backup restored: " + result.fileCount +
+                        " files · " + formatBytes(result.totalBytes) +
+                        ". Existing files were not overwritten."
+                    refresh()
+                }.onFailure { failure ->
+                    status = failure.message ?: "The backup could not be restored."
+                }
+                backupBusy = false
+            }
+        } else {
+            status = "Backup restore cancelled."
+            backupBusy = false
         }
     }
 
@@ -116,6 +177,75 @@ fun PrivateFilesPanel() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Encrypted file backup", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Encrypts a backup of SpaceDrive media, diagnostics and imported files only. Tasks, private notes, saved memories, account sessions and installed models are excluded. This does not encrypt the original files at rest. Use a unique password of at least 12 characters and keep it safe; a forgotten password cannot be recovered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = backupPassphrase,
+                    onValueChange = { backupPassphrase = it.take(128) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Backup password · 12+ characters") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !backupBusy
+                )
+                OutlinedTextField(
+                    value = backupPassphraseConfirmation,
+                    onValueChange = { backupPassphraseConfirmation = it.take(128) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Confirm backup password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !backupBusy
+                )
+                if (backupPassphraseConfirmation.isNotEmpty() &&
+                    backupPassphrase != backupPassphraseConfirmation
+                ) {
+                    Text(
+                        "The passwords do not match.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            backupBusy = true
+                            backupExportLauncher.launch("spacedrive-private-backup.sdpbackup")
+                        },
+                        enabled = !backupBusy &&
+                            backupPassphrase.length >= 12 &&
+                            backupPassphrase == backupPassphraseConfirmation,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Create backup") }
+                    OutlinedButton(
+                        onClick = {
+                            backupBusy = true
+                            backupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        },
+                        enabled = !backupBusy &&
+                            backupPassphrase.length >= 12 &&
+                            backupPassphrase == backupPassphraseConfirmation,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Restore backup") }
+                }
+                if (backupBusy) {
+                    androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it.take(120) },
