@@ -11,6 +11,7 @@ import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.SpaceDriveDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -103,6 +104,15 @@ class ApprovedLocalStepWorker(
                 }
             }
         } catch (cancelled: CancellationException) {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching {
+                    repository.interruptActiveStep(
+                        taskId,
+                        stepId,
+                        "The background operation was cancelled. Review and approve it again before retrying."
+                    )
+                }
+            }
             throw cancelled
         } catch (_: SQLiteException) {
             if (ApprovedLocalStepRetryPolicy.shouldRetry(runAttemptCount)) {
