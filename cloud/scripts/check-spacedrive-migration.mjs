@@ -183,6 +183,26 @@ try {
   assert.equal(firstWrite.status, "applied");
   assert.equal(firstWrite.version, 1);
 
+  const preferenceEntityId = "20000000-0000-4000-8000-000000000004";
+  const preferenceWrite = await asDevice(userA, renewedPrimarySession, async () => {
+    const ciphertext = "encrypted-private-preference";
+    const result = await db.query(
+      "SELECT public.spacedrive_sync_write($1, 'preference', $2, 0, $3, $4, false) AS result",
+      [primaryDeviceId, preferenceEntityId, ciphertext, sha256(ciphertext)]
+    );
+    return result.rows[0].result;
+  });
+  assert.equal(preferenceWrite.status, "applied");
+  const storedPreference = await asDevice(userA, renewedPrimarySession, async () => {
+    const result = await db.query(
+      "SELECT entity_type, ciphertext FROM public.spacedrive_sync_items WHERE user_id = $1 AND entity_id = $2",
+      [userA, preferenceEntityId]
+    );
+    return result.rows[0];
+  });
+  assert.equal(storedPreference.entity_type, "preference");
+  assert.equal(storedPreference.ciphertext, "encrypted-private-preference");
+
   await asDevice(userA, renewedPrimarySession, async () => {
     await assert.rejects(
       db.query(
