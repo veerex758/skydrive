@@ -932,7 +932,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         if (blockIfStopped() || _uiState.value.codeRunBusy) return
         if (!explicitlyApproved) {
-            _uiState.update { it.copy(codeRunError = "Review the upload and explicitly approve this run before continuing.") }
+            _uiState.update {
+                it.copy(codeRunError = "Review the upload and explicitly approve this run before continuing.")
+            }
             return
         }
         if (!_uiState.value.cloudConfigured || !_uiState.value.cloudTokenSaved) {
@@ -943,53 +945,52 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
             return
         }
+
         val entrypoint = language.entrypoint
         val totalBytes = files.sumOf { it.content.toByteArray(Charsets.UTF_8).size }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                repository.recordCodeRunAudit(
-                    "CODE_RUN_REQUESTED",
-                    "language=${language.apiValue};files=${files.size};bytes=$totalBytes"
-                )
-            }
-            _uiState.update {
-                it.copy(
-                    codeRunBusy = true,
-                    codeRunStatus = "Uploading the approved workspace to an isolated, network-disabled sandbox…",
-                    codeRunResult = null,
-                    codeRunError = null
-                )
-            }
-            codeRunJob = coroutineContext[Job]
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val currentJob = coroutineContext[Job]
             try {
+                withContext(Dispatchers.IO) {
+                    repository.recordCodeRunAudit(
+                        "CODE_RUN_REQUESTED",
+                        "language=${language.apiValue};files=${files.size};bytes=$totalBytes"
+                    )
+                }
                 val result = cloudPlanner.runApprovedCode(language, entrypoint, files)
                 result.fold(
                     onSuccess = { output ->
-                        withContext(Dispatchers.IO) {
-                            repository.recordCodeRunAudit(
-                                if (output.exitCode == 0) "CODE_RUN_COMPLETED" else "CODE_RUN_FAILED",
-                                "runId=${output.runId};language=${language.apiValue};exitCode=${output.exitCode};durationMs=${output.durationMs};truncated=${output.outputTruncated}"
-                            )
-                        }
+                        val auditSaved = runCatching {
+                            withContext(Dispatchers.IO) {
+                                repository.recordCodeRunAudit(
+                                    if (output.exitCode == 0) "CODE_RUN_COMPLETED" else "CODE_RUN_FAILED",
+                                    "runId=${output.runId};language=${language.apiValue};exitCode=${output.exitCode};durationMs=${output.durationMs};truncated=${output.outputTruncated}"
+                                )
+                            }
+                        }.isSuccess
                         _uiState.update {
                             it.copy(
                                 codeRunBusy = false,
-                                codeRunStatus = if (output.exitCode == 0) {
-                                    "Run completed in ${output.durationMs} ms."
-                                } else {
-                                    "The program exited with code ${output.exitCode}."
+                                codeRunStatus = when {
+                                    output.exitCode != 0 -> "The program exited with code ${output.exitCode}."
+                                    auditSaved -> "Run completed in ${output.durationMs} ms."
+                                    else -> "The run completed, but its audit record could not be saved."
                                 },
                                 codeRunResult = output,
-                                codeRunError = null
+                                codeRunError = if (auditSaved) null else {
+                                    "The run output is available, but SpaceDrive could not confirm the audit-history write."
+                                }
                             )
                         }
                     },
                     onFailure = { failure ->
-                        withContext(Dispatchers.IO) {
-                            repository.recordCodeRunAudit(
-                                "CODE_RUN_FAILED",
-                                "language=${language.apiValue};files=${files.size};reason=${failure.javaClass.simpleName.take(80)}"
-                            )
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                repository.recordCodeRunAudit(
+                                    "CODE_RUN_FAILED",
+                                    "language=${language.apiValue};files=${files.size};reason=${failure.javaClass.simpleName.take(80)}"
+                                )
+                            }
                         }
                         _uiState.update {
                             it.copy(
@@ -1011,11 +1012,29 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
                 throw cancelled
+            } catch (failure: Exception) {
+                _uiState.update {
+                    it.copy(
+                        codeRunBusy = false,
+                        codeRunStatus = "No successful run was verified.",
+                        codeRunError = failure.message ?: "The coding operation could not be started."
+                    )
+                }
             } finally {
-                codeRunJob = null
+                if (codeRunJob === currentJob) codeRunJob = null
                 _uiState.update { it.copy(codeRunBusy = false) }
             }
         }
+        codeRunJob = job
+        _uiState.update {
+            it.copy(
+                codeRunBusy = true,
+                codeRunStatus = "Preparing the explicitly approved isolated run…",
+                codeRunResult = null,
+                codeRunError = null
+            )
+        }
+        job.start()
     }
 
     fun cancelCodeRun() {
@@ -1024,8 +1043,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         codeRunJob?.cancel(CancellationException("User cancelled the code run."))
         _uiState.update {
             it.copy(
-                codeRunStatus = "Cancellation requested. The remote sandbox is being stopped.",
-                codeRunBusy = false
+                codeRunStatus = "Cancellation requested. The remote sandbox is being stopped."
             )
         }
     }
