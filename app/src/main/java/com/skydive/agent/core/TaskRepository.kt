@@ -775,6 +775,64 @@ class TaskRepository(
         }
     }
 
+    /**
+     * Reconcile all approved or attempted work after a global stop.
+     * Never treat an attempted external action as safely replayable.
+     */
+    suspend fun interruptAllApprovedSteps(reason: String): Int = database.withTransaction {
+        val entities = taskDao.findAllForSync()
+        var affected = 0
+        for (entity in entities) {
+            val current = runCatching { entity.toDomain() }.getOrNull() ?: continue
+            var uncertain = false
+            var changed = false
+            val updatedPlan = current.plan.copy(
+                steps = current.plan.steps.map { step ->
+                    when (step.status) {
+                        StepStatus.APPROVED -> {
+                            changed = true
+                            step.copy(
+                                status = StepStatus.AWAITING_APPROVAL,
+                                resultMessage = reason.take(240)
+                            )
+                        }
+                        StepStatus.ATTEMPTED -> {
+                            changed = true
+                            uncertain = true
+                            step.copy(
+                                status = StepStatus.UNKNOWN,
+                                resultMessage = reason.take(240)
+                            )
+                        }
+                        else -> step
+                    }
+                }
+            )
+            if (!changed) continue
+
+            val nextState = if (uncertain) TaskState.UNCERTAIN else TaskState.NEEDS_REVIEW
+            taskDao.upsert(
+                entity.copy(
+                    encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+                    state = nextState.name,
+                    approvedRevision = null,
+                    approvedPlanHash = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            markSyncDirty("task", entity.id)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "TASK_STEPS_RECONCILED_AFTER_STOP",
+                    taskId = entity.id,
+                    details = "state=${nextState.name};reason=${reason.take(160)}"
+                )
+            )
+            affected++
+        }
+        affected
+    }
+
     suspend fun markInterruptedTasks() {
         database.withTransaction {
             val affected = taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
