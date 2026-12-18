@@ -1,5 +1,8 @@
 # SpaceDrive one-go acceptance plan
 
+Encrypted private-file backup implementation commit: fdfc6a33d9665f933efb2bfbb997331f419642ad
+Automated validation is pending for this exact branch commit. The previous file-management snapshot at 90c228b passed Android CI run #300, including unit tests, lint, debug/release APK/AAB, environment isolation, checksums and artifact upload.
+
 Implementation source commit: dea04581f38b6a2c89df932f3811ad68d6b3fc8e
 The implementation is awaiting the automated Android CI run for this feature-branch state; physical-device acceptance remains a separate gate.
 Private file-management increment commit: 7de47caae48136b14154d1d9253f9714f6d8d6e3
