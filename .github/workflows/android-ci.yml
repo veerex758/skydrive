@@ -202,12 +202,8 @@ jobs:
             echo "Feature-branch release candidates are unsigned; production distribution remains blocked."
           fi
 
-          if [ -d app/build/reports/androidTests/connected/debug ]; then
-            find app/build/reports/androidTests/connected/debug -type f -name '*.xml' -print -quit | grep -q .
-          elif [ -d app/build/outputs/androidTest-results/connected/debug ]; then
-            find app/build/outputs/androidTest-results/connected/debug -type f -name '*.xml' -print -quit | grep -q .
-          else
-            echo "Android emulator instrumentation results were not produced."
+          if ! find app/build -type f -name '*.xml' \( -path '*/androidTest-results/*' -o -path '*/androidTests/*' \) -print -quit | grep -q .; then
+            echo "Android emulator instrumentation XML results were not produced."
             exit 1
           fi
 
