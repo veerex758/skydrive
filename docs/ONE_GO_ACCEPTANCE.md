@@ -1,5 +1,8 @@
 # SpaceDrive one-go acceptance plan
 
+Pause/resume and emulator-instrumentation implementation commit: 08e5920875bf6dd01285bcce50a4c52e6213039d
+The next CI run must pass connectedDebugAndroidTest on an API 35 emulator in addition to the JVM suite, lint and APK/AAB checks.
+
 Encrypted private-file backup implementation commit: fdfc6a33d9665f933efb2bfbb997331f419642ad
 Automated validation is pending for this exact branch commit. The previous file-management snapshot at 90c228b passed Android CI run #300, including unit tests, lint, debug/release APK/AAB, environment isolation, checksums and artifact upload.
 
