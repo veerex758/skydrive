@@ -4,6 +4,8 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import com.skydive.agent.data.AuditDao
 import com.skydive.agent.data.AuditEventEntity
+import com.skydive.agent.data.AgentMemoryDao
+import com.skydive.agent.data.AgentMemoryEntity
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.NoteDao
 import com.skydive.agent.data.NoteEntity
@@ -22,6 +24,15 @@ data class PrivateNote(
     val id: String,
     val text: String,
     val createdAt: Long
+)
+
+data class PrivateMemory(
+    val id: String,
+    val category: MemoryCategory,
+    val title: String,
+    val content: String,
+    val createdAt: Long,
+    val updatedAt: Long
 )
 
 data class AuditEvent(
@@ -53,6 +64,7 @@ data class ApprovedLocalStepResult(
 class TaskRepository(
     private val taskDao: TaskDao,
     private val noteDao: NoteDao,
+    private val memoryDao: AgentMemoryDao,
     private val settingsDao: SecureSettingDao,
     private val auditDao: AuditDao,
     private val syncMetadataDao: SyncMetadataDao,
@@ -73,6 +85,13 @@ class TaskRepository(
             }
         }
 
+    fun observeMemories(): Flow<List<PrivateMemory>> =
+        memoryDao.observeAll().map { entities ->
+            entities.mapNotNull { entity ->
+                runCatching { entity.toDomainMemory() }.getOrNull()
+            }
+        }
+
     fun observeAuditEvents(): Flow<List<AuditEvent>> =
         auditDao.observeAll().map { entities ->
             entities.mapNotNull { entity ->
@@ -87,6 +106,49 @@ class TaskRepository(
                 }.getOrNull()
             }
         }
+
+    suspend fun searchMemory(query: String, limit: Int = 5): List<LocalMemoryHit> {
+        val records = mutableListOf<LocalMemoryRecord>()
+        taskDao.findRecentForMemory().forEach { entity ->
+            runCatching { entity.toDomain() }.getOrNull()?.let { task ->
+                records += LocalMemoryRecord(
+                    id = task.id,
+                    kind = "task",
+                    title = task.plan.summary,
+                    content = task.request + " " + task.plan.steps.joinToString(" ") { it.rationale },
+                    updatedAt = task.updatedAt
+                )
+            }
+        }
+        noteDao.findRecentForMemory().forEach { entity ->
+            runCatching { vault.decrypt(entity.encryptedText) }.getOrNull()?.let { noteText ->
+                records += LocalMemoryRecord(
+                    id = entity.id,
+                    kind = "private note",
+                    title = "Private note",
+                    content = noteText,
+                    updatedAt = entity.createdAt
+                )
+            }
+        }
+        memoryDao.findRecentForMemory().forEach { entity ->
+            runCatching { entity.toDomainMemory() }.getOrNull()?.let { memory ->
+                records += LocalMemoryRecord(
+                    id = memory.id,
+                    kind = memory.category.label.lowercase(),
+                    title = memory.title,
+                    content = memory.content,
+                    updatedAt = memory.updatedAt
+                )
+            }
+        }
+        return LocalMemorySearch.search(query, records, limit)
+    }
+
+    suspend fun localMemoryContext(query: String): String =
+        searchMemory(query, limit = 5).joinToString("\n") { hit ->
+            "[" + hit.kind + "] " + hit.title + ": " + hit.excerpt
+        }.take(2_000)
 
     private fun syncEntityKey(entityType: String, entityId: String) = "$entityType:$entityId"
 
@@ -149,6 +211,17 @@ class TaskRepository(
                         .put("id", note.id)
                         .put("text", vault.decrypt(note.encryptedText))
                         .put("created_at", note.createdAt)
+                        .toString()
+                }
+                "preference" -> memoryDao.findById(metadata.entityId)?.let { memory ->
+                    val domain = memory.toDomainMemory()
+                    JSONObject()
+                        .put("id", domain.id)
+                        .put("category", domain.category.name)
+                        .put("title", domain.title)
+                        .put("content", domain.content)
+                        .put("created_at", domain.createdAt)
+                        .put("updated_at", domain.updatedAt)
                         .toString()
                 }
                 else -> null
@@ -244,6 +317,7 @@ class TaskRepository(
             when (entityType) {
                 "task" -> taskDao.deleteById(entityId)
                 "note" -> noteDao.deleteById(entityId)
+                "preference" -> memoryDao.deleteById(entityId)
                 else -> return@withTransaction false
             }
         } else {
@@ -272,6 +346,23 @@ class TaskRepository(
                             id = entityId,
                             encryptedText = vault.encrypt(payload.getString("text")),
                             createdAt = payload.getLong("created_at")
+                        )
+                    )
+                }
+                "preference" -> {
+                    require(payload.getString("id") == entityId) { "Remote memory identity did not match." }
+                    val category = MemoryCategory.valueOf(payload.getString("category"))
+                    val title = payload.getString("title")
+                    val content = payload.getString("content")
+                    validateMemory(title, content)
+                    memoryDao.upsert(
+                        AgentMemoryEntity(
+                            id = entityId,
+                            category = category.name,
+                            encryptedTitle = vault.encrypt(title),
+                            encryptedContent = vault.encrypt(content),
+                            createdAt = payload.getLong("created_at"),
+                            updatedAt = payload.getLong("updated_at")
                         )
                     )
                 }
@@ -385,16 +476,7 @@ class TaskRepository(
                 if (step.id == stepId) step.copy(status = status, resultMessage = message) else step
             }
         )
-        val terminalStatuses = setOf(
-            StepStatus.VERIFIED, StepStatus.HANDOFF_OPENED, StepStatus.REJECTED
-        )
-        val newState = when {
-            updatedPlan.steps.all { it.status == StepStatus.REJECTED } -> TaskState.REJECTED
-            updatedPlan.steps.all { it.status in terminalStatuses } -> TaskState.COMPLETED
-            status == StepStatus.FAILED -> TaskState.FAILED
-            status == StepStatus.UNKNOWN -> TaskState.UNCERTAIN
-            else -> current.state
-        }
+        val newState = TaskCompletionPolicy.resolve(updatedPlan.steps, current.state)
         val updated = entity.copy(
             encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
             state = newState.name,
@@ -413,6 +495,44 @@ class TaskRepository(
         }
         return updated.toDomain()
     }
+
+    suspend fun confirmHandoffOutcome(taskId: String, stepId: String): TaskRecord? =
+        database.withTransaction {
+            val entity = taskDao.findById(taskId) ?: return@withTransaction null
+            val current = entity.toDomain()
+            val step = current.plan.steps.firstOrNull { it.id == stepId }
+                ?: return@withTransaction null
+            require(step.status == StepStatus.HANDOFF_OPENED) {
+                "Only an opened external-app handoff can be confirmed by the user."
+            }
+            val updatedPlan = current.plan.copy(
+                steps = current.plan.steps.map { candidate ->
+                    if (candidate.id == stepId) {
+                        candidate.copy(
+                            status = StepStatus.VERIFIED,
+                            resultMessage = "The user confirmed the external-app handoff outcome."
+                        )
+                    } else candidate
+                }
+            )
+            val nextState = TaskCompletionPolicy.resolve(updatedPlan.steps, TaskState.NEEDS_REVIEW)
+            val now = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+            val updated = entity.copy(
+                encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+                state = nextState.name,
+                updatedAt = now
+            )
+            taskDao.upsert(updated)
+            markSyncDirty("task", taskId)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "HANDOFF_OUTCOME_USER_CONFIRMED",
+                    taskId = taskId,
+                    details = "stepId=" + stepId + ";taskState=" + nextState.name
+                )
+            )
+            updated.toDomain()
+        }
 
     /**
      * Reconciles a step when execution is interrupted.
@@ -477,6 +597,9 @@ class TaskRepository(
         require(matchingStep.status == StepStatus.AWAITING_APPROVAL) {
             "Only an unapproved step can be removed. Rejected or attempted steps remain in task history."
         }
+        require(TaskDependencyPolicy.canRemoveStep(current.plan, stepId)) {
+            "Remove or revise the dependent steps before removing this prerequisite."
+        }
         val revised = current.plan.copy(steps = current.plan.steps.filterNot { it.id == stepId })
         require(revised.steps.isNotEmpty()) { "A plan must keep at least one step." }
         val updated = entity.copy(
@@ -507,8 +630,17 @@ class TaskRepository(
         require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
             "This task is not awaiting an approved step."
         }
-        require(current.plan.steps.any { it.id == stepId && it.status == StepStatus.AWAITING_APPROVAL }) {
-            "This step is no longer awaiting approval."
+        val step = current.plan.steps.firstOrNull {
+            it.id == stepId && it.status == StepStatus.AWAITING_APPROVAL
+        } ?: throw IllegalArgumentException("This step is no longer awaiting approval.")
+        val readiness = TaskDependencyPolicy.readiness(current.plan, step.id)
+        require(readiness == StepReadiness.READY) {
+            when (readiness) {
+                StepReadiness.WAITING -> "Complete and verify this step's prerequisites before approving it."
+                StepReadiness.BLOCKED -> "A prerequisite did not complete successfully; review the task before continuing."
+                StepReadiness.INVALID -> "The task contains an invalid dependency. Rebuild the plan before continuing."
+                StepReadiness.READY -> "The step is ready."
+            }
         }
         val hash = PlanParser.approvalHash(current.plan)
         if (current.approvedRevision == current.planRevision &&
@@ -568,6 +700,12 @@ class TaskRepository(
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.UNSUPPORTED,
                 "Only private local-note saves are allowed in background execution."
+            )
+        }
+        if (TaskDependencyPolicy.readiness(current.plan, stepId) != StepReadiness.READY) {
+            return@withTransaction ApprovedLocalStepResult(
+                ApprovedLocalStepStatus.NOT_APPROVED,
+                "The step's prerequisites are not all verified. Review the task before retrying."
             )
         }
 
@@ -678,21 +816,7 @@ class TaskRepository(
                 } else candidate
             }
         )
-        val terminalStatuses = setOf(
-            StepStatus.VERIFIED,
-            StepStatus.HANDOFF_OPENED,
-            StepStatus.REJECTED
-        )
-        val nextState = when {
-            updatedPlan.steps.all { it.status == StepStatus.REJECTED } -> TaskState.REJECTED
-            updatedPlan.steps.all { it.status in terminalStatuses } -> TaskState.COMPLETED
-            updatedPlan.steps.any { it.status == StepStatus.UNKNOWN } -> TaskState.UNCERTAIN
-            updatedPlan.steps.any { it.status == StepStatus.FAILED } -> TaskState.FAILED
-            updatedPlan.steps.any {
-                it.status == StepStatus.APPROVED || it.status == StepStatus.ATTEMPTED
-            } -> TaskState.APPROVED
-            else -> TaskState.NEEDS_REVIEW
-        }
+        val nextState = TaskCompletionPolicy.resolve(updatedPlan.steps, TaskState.APPROVED)
         taskDao.upsert(
             entity.copy(
                 encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
@@ -735,6 +859,126 @@ class TaskRepository(
                 )
             )
         }
+    }
+
+    suspend fun addMemory(
+        title: String,
+        category: MemoryCategory,
+        content: String
+    ): PrivateMemory {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        validateMemory(cleanTitle, cleanContent)
+        val now = System.currentTimeMillis()
+        val entity = AgentMemoryEntity(
+            id = UUID.randomUUID().toString(),
+            category = category.name,
+            encryptedTitle = vault.encrypt(cleanTitle),
+            encryptedContent = vault.encrypt(cleanContent),
+            createdAt = now,
+            updatedAt = now
+        )
+        database.withTransaction {
+            memoryDao.upsert(entity)
+            markSyncDirty("preference", entity.id)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "PRIVATE_MEMORY_CREATED",
+                    taskId = null,
+                    details = "category=" + category.name + ";titleLength=" + cleanTitle.length +
+                        ";contentLength=" + cleanContent.length
+                )
+            )
+        }
+        return entity.toDomainMemory()
+    }
+
+    suspend fun updateMemory(
+        id: String,
+        title: String,
+        category: MemoryCategory,
+        content: String
+    ): Boolean {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        validateMemory(cleanTitle, cleanContent)
+        return database.withTransaction {
+            val existing = memoryDao.findById(id) ?: return@withTransaction false
+            val updated = existing.copy(
+                category = category.name,
+                encryptedTitle = vault.encrypt(cleanTitle),
+                encryptedContent = vault.encrypt(cleanContent),
+                updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1L)
+            )
+            memoryDao.upsert(updated)
+            markSyncDirty("preference", id)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "PRIVATE_MEMORY_UPDATED",
+                    taskId = null,
+                    details = "category=" + category.name + ";titleLength=" + cleanTitle.length +
+                        ";contentLength=" + cleanContent.length
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun deleteMemory(id: String): Boolean = database.withTransaction {
+        val existing = memoryDao.findById(id) ?: return@withTransaction false
+        memoryDao.deleteById(id)
+        markSyncDirty("preference", id, deleted = true)
+        auditDao.insert(
+            auditEvent(
+                eventType = "PRIVATE_MEMORY_DELETED",
+                taskId = null,
+                details = "category=" + existing.category
+            )
+        )
+        true
+    }
+
+    private fun validateMemory(title: String, content: String) {
+        require(title.isNotBlank() && title.length <= 100) {
+            "Memory titles must contain between 1 and 100 characters."
+        }
+        require(content.isNotBlank() && content.length <= 2_000) {
+            "Memory content must contain between 1 and 2,000 characters."
+        }
+    }
+
+    suspend fun updateLocalNote(id: String, text: String): Boolean {
+        val cleanText = text.trim()
+        require(cleanText.isNotBlank() && cleanText.length <= LocalBackgroundExecutionPolicy.MAX_NOTE_CHARS) {
+            "Private notes must contain between 1 and " + LocalBackgroundExecutionPolicy.MAX_NOTE_CHARS + " characters."
+        }
+        return database.withTransaction {
+            val existing = noteDao.findById(id) ?: return@withTransaction false
+            noteDao.insert(existing.copy(encryptedText = vault.encrypt(cleanText)))
+            markSyncDirty("note", id)
+            auditDao.insert(
+                auditEvent(
+                    eventType = "PRIVATE_NOTE_UPDATED",
+                    taskId = null,
+                    details = "characterCount=" + cleanText.length
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun deleteLocalNote(id: String): Boolean = database.withTransaction {
+        val existing = noteDao.findById(id) ?: return@withTransaction false
+        noteDao.deleteById(id)
+        markSyncDirty("note", id, deleted = true)
+        auditDao.insert(
+            auditEvent(
+                eventType = "PRIVATE_NOTE_DELETED",
+                taskId = null,
+                details = "createdAt=" + existing.createdAt
+            )
+        )
+        true
     }
 
     suspend fun saveSetting(key: String, value: String) {
@@ -859,21 +1103,54 @@ class TaskRepository(
 
     suspend fun markInterruptedTasks() {
         database.withTransaction {
-            val affected = taskDao.markInterruptedAsUncertain(System.currentTimeMillis())
-            if (affected > 0) {
-                taskDao.findAllForSync()
-                    .filter { it.state == TaskState.UNCERTAIN.name }
-                    .forEach { markSyncDirty("task", it.id) }
+            var affected = 0
+            val reason = "SpaceDrive restarted while this task was active. Review approvals and verify any attempted action before continuing."
+            taskDao.findAllForSync().forEach { entity ->
+                val current = runCatching { entity.toDomain() }.getOrNull() ?: return@forEach
+                val recovered = TaskRecoveryPolicy.recover(current.state, current.plan, reason)
+                    ?: return@forEach
+                val now = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+                taskDao.upsert(
+                    entity.copy(
+                        encryptedPlan = vault.encrypt(PlanParser.encode(recovered.plan)),
+                        state = recovered.state.name,
+                        approvedRevision = null,
+                        approvedPlanHash = null,
+                        updatedAt = now
+                    )
+                )
+                markSyncDirty("task", entity.id)
                 auditDao.insert(
                     auditEvent(
-                        eventType = "INTERRUPTED_TASKS_MARKED_UNCERTAIN",
+                        eventType = "TASK_RECOVERED_AFTER_RESTART",
+                        taskId = entity.id,
+                        details = "state=" + recovered.state.name +
+                            ";approvedStepsReturnedToReview=true;attemptedStepsRequiresVerification=" +
+                            recovered.plan.steps.any { it.status == StepStatus.UNKNOWN }
+                    )
+                )
+                affected += 1
+            }
+            if (affected > 0) {
+                auditDao.insert(
+                    auditEvent(
+                        eventType = "INTERRUPTED_TASKS_RECOVERED",
                         taskId = null,
-                        details = "affectedTasks=$affected"
+                        details = "affectedTasks=" + affected
                     )
                 )
             }
         }
     }
+
+    private fun AgentMemoryEntity.toDomainMemory() = PrivateMemory(
+        id = id,
+        category = MemoryCategory.valueOf(category),
+        title = vault.decrypt(encryptedTitle),
+        content = vault.decrypt(encryptedContent),
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
 
     private fun TaskEntity.toDomain() = TaskRecord(
         id = id,

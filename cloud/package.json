@@ -8,7 +8,8 @@
     "contract:check": "node scripts/check-contracts.mjs",
     "db:migration:check": "node scripts/check-spacedrive-migration.mjs",
     "test:coding": "node --experimental-strip-types scripts/check-coding-runner.mjs",
-    "test:browser": "node --experimental-strip-types scripts/check-browser-contract.mjs"
+    "test:browser": "node --experimental-strip-types scripts/check-browser-contract.mjs",
+    "test:auth": "node --experimental-strip-types scripts/check-auth-contract.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

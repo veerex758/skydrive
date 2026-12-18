@@ -35,6 +35,19 @@ data class NoteEntity(
     val createdAt: Long
 )
 
+@Entity(
+    tableName = "agent_memories",
+    indices = [Index(value = ["updatedAt"])]
+)
+data class AgentMemoryEntity(
+    @PrimaryKey val id: String,
+    val category: String,
+    val encryptedTitle: String,
+    val encryptedContent: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
 @Entity(tableName = "secure_settings")
 data class SecureSettingEntity(
     @PrimaryKey val key: String,
@@ -110,6 +123,9 @@ interface TaskDao {
     @Query("SELECT * FROM task_records")
     suspend fun findAllForSync(): List<TaskEntity>
 
+    @Query("SELECT * FROM task_records ORDER BY updatedAt DESC LIMIT 100")
+    suspend fun findRecentForMemory(): List<TaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: TaskEntity)
 
@@ -135,6 +151,9 @@ interface NoteDao {
     @Query("SELECT * FROM local_notes")
     suspend fun findAllForSync(): List<NoteEntity>
 
+    @Query("SELECT * FROM local_notes ORDER BY createdAt DESC LIMIT 100")
+    suspend fun findRecentForMemory(): List<NoteEntity>
+
     @Query("DELETE FROM local_notes WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -142,6 +161,27 @@ interface NoteDao {
     fun observeAll(): Flow<List<NoteEntity>>
 
     @Query("DELETE FROM local_notes")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface AgentMemoryDao {
+    @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<AgentMemoryEntity>>
+
+    @Query("SELECT * FROM agent_memories WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): AgentMemoryEntity?
+
+    @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC LIMIT 100")
+    suspend fun findRecentForMemory(): List<AgentMemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(memory: AgentMemoryEntity)
+
+    @Query("DELETE FROM agent_memories WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM agent_memories")
     suspend fun deleteAll()
 }
 
@@ -160,9 +200,10 @@ interface SecureSettingDao {
         NoteEntity::class,
         SecureSettingEntity::class,
         AuditEventEntity::class,
-        SyncMetadataEntity::class
+        SyncMetadataEntity::class,
+        AgentMemoryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SpaceDriveDatabase : RoomDatabase() {
@@ -171,6 +212,7 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
     abstract fun secureSettingDao(): SecureSettingDao
     abstract fun auditDao(): AuditDao
     abstract fun syncMetadataDao(): SyncMetadataDao
+    abstract fun agentMemoryDao(): AgentMemoryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -235,6 +277,26 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_memories (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        category TEXT NOT NULL,
+                        encryptedTitle TEXT NOT NULL,
+                        encryptedContent TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_agent_memories_updatedAt ON agent_memories(updatedAt)"
+                )
+            }
+        }
+
         @Volatile private var instance: SpaceDriveDatabase? = null
 
         fun get(context: Context): SpaceDriveDatabase =
@@ -243,7 +305,7 @@ abstract class SpaceDriveDatabase : RoomDatabase() {
                     context.applicationContext,
                     SpaceDriveDatabase::class.java,
                     "spacedrive-private.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

@@ -1,39 +1,58 @@
 # Master prompt gap register
 
-Last reviewed: 17 December 2026  
-Branch: `feature/spacedrive-device-auth`  
-Specification: SpaceDrive Master Build Prompt v1.0.
+Last reviewed: 18 December 2026
+Branch: feature/spacedrive-safety-hardening
+Specification: SpaceDrive_Complete_Architecture_and_Build_Roadmap.pdf (20 stages).
 
-## Verified in repository and CI
+## Verified in source before this tranche
 
-- Kotlin / Jetpack Compose Android application with Assistant, Tasks, Models, Activity and Settings.
-- First-run onboarding and an in-app permission centre for the two normal install-time network permissions.
-- LiteRT-LM runtime integration, user-triggered model download, integrity checks, private storage, cancellation and unload.
-- Adaptive device profiling and Qwen3 context selection across physical-memory tiers, monitored native initialization, deterministic lightweight fallback for five bounded actions, and SAF import of an existing SHA-256-verified model.
-- Local-first routing with explicit cloud opt-in and a separate cloud-only mode.
-- One-time device pairing, 15-minute signed access tokens, rotating refresh sessions, Redis-backed revocation and fail-closed per-session rate limiting are implemented in source; runtime verification is still pending.
-- Deterministic plan validation, operation-specific approval, cancellation and uncertain-state recovery.
-- Narrow Android intent handoffs; no general AccessibilityService, arbitrary tapping, screen scraping, silent capture, payment authorization or credential entry.
-- Android target/compile SDK 36; CI verifies cloud TypeScript, unit tests, Android lint, debug APK, release APK/AAB compilation and checksums.
+- Kotlin / Jetpack Compose Android app with Assistant, Tasks, Models, Live Operations, Activity, Coding Workspace and Settings.
+- LiteRT-LM local model integration, user-triggered model download/import, SHA-256 verification, adaptive physical-memory budgeting and deterministic low-resource fallback.
+- Local-first routing with explicit cloud consent, separate preview/production build configuration, one-time device pairing, short-lived access tokens, refresh rotation and device-session revocation.
+- Strict PlanParser allowlist, per-step approval, operation-specific confirmation, cancellation and emergency-stop policy.
+- Encrypted Room task/note/settings/audit storage using Android Keystore, plus dedicated Supabase encrypted sync, per-device proof headers, RLS, optimistic versions and conflict resolution.
+- Supported Android intents, scoped private file manager, visible CameraX media capture, on-device speech input and offline-voice TTS where installed.
+- WorkManager diagnostics and one explicitly approved database-only background action.
+- Isolated cloud coding and read-only browser inspection endpoints; both are disabled by default and bounded by request/resource contracts.
+- CI workflow builds Android and cloud components and creates checksummed artifacts.
 
-Latest CI evidence before this branch update: run `49971967943` on commit `84bc7a8ef247cf31c2c32eb9697c1ddb5209a01f`, conclusion `success`. Release signing restoration and signature verification were skipped because owner signing secrets are absent. This is not evidence for the device-authentication branch until its own CI run completes.
+## Added in current uncommitted tranche — CI evidence pending
 
-## Open or blocked gates
+- A single SpaceDriveAgentRuntime task-planning entry point plus a final plan proposal guard.
+- Local lexical memory search over bounded recent task, note and user-managed memory records. Private memory is passed only to local inference; the context callback is lazy so Cloud-only mode does not read private memory.
+- Dedicated encrypted Room user-memory table with category, create/edit/delete UI and preference sync payloads protected by the existing end-to-end sync key.
+- Private-note edit/delete operations with encryption, audit records and encrypted-sync deletion tombstones.
+- Step-aware restart recovery: unattempted approvals return to review; attempted steps become UNKNOWN; previous approval hashes are invalidated.
+- Optional dependency graph over earlier plan steps; cloud and Android reject forward/duplicate dependency references, approval waits for VERIFIED prerequisites, and external handoffs require explicit user outcome confirmation.
+- Unit tests for agent proposal validation, local memory ranking/bounds, restart recovery and the Cloud-only/no-local-memory-read guarantee.
+- Cloud tests for JWT integrity/claims/TTL, unique token IDs, refresh-token parsing, body-size handling, coding/browser request validation and Supabase migration security.
+- CI change scopes release signing secrets to protected main steps; feature-branch CI must not receive the upload key.
 
-- The adaptive-runtime branch adds the `/api/v1/health` route and Android no-cost health-check UI. Until that branch is deployed to Vercel Production and returns `200 {status: ready}` after a live Redis PING, treat the cloud/web connection as route-reachable but not dependency-health verified. A separate authorized paired-device task request is still required to verify upstream model generation.
+## CI evidence
 
-| Requirement | Current state | Evidence required |
+- Previous commit 7ec20582ca6d65642bf4ee9d703dc37adbde6670, run #292, completed successfully. It passed cloud checks, Android unit tests, lint, debug APK, release APK/AAB, environment isolation, signed artifact verification, checksum generation and artifact upload. This is evidence for that commit only, not for the current uncommitted tranche.
+- The new tranche has not yet passed GitHub Actions. Its new Kotlin code cannot be locally compiled in the current workspace because Java, Android SDK and Gradle are absent.
+- Cloud checks for the new tranche have been run locally and passed: TypeScript typecheck, capability/API contract, Supabase migration/RLS security, coding sandbox, browser request validation and auth token/request tests.
+- Workflow YAML parsing and the protected-signing boundary have been checked locally.
+
+## Open or externally blocked gates
+
+| Requirement | Current state | Evidence still required |
 | --- | --- | --- |
-| Deploy cloud gateway and device-auth routes | Not yet verified for this branch. Existing Vercel environment-variable entries were found, but their secret values were not exposed or validated. | Verify Vercel root directory `cloud`; deploy the auth and plan routes; test unauthenticated, one-time code consumption, refresh rotation, revoked sessions, rate limiting and provider failures. |
-| Validate provider and Redis integration | Vercel variable names exist; secret values have not been revealed or validated by this inspection. | Test provider success, pairing, expired/revoked refresh, refresh-token reuse, per-session rate limit and fail-closed Redis outage against the deployed endpoints. |
-| Production-only Vercel setup | Backend variable entries currently have Production, Preview and Development targets. The discovered project is team-scoped. | Confirm intended Vercel scope and deployment policy before changing project settings; do not create Preview deployments. |
-| Infinix X6525D device acceptance | Not performed by CI. The PDF requires real handset profiling, model load/inference, offline, thermal, battery, cancellation and recovery tests. | Install debug artifact and retain device profile, benchmark and workflow evidence. |
-| Local model runtime minimums | Conservative RAM and app-heap preflight is implemented, but true device-specific requirements are not measured. | Controlled full-model benchmark on the target handset. |
-| Expanded test coverage | Added unit coverage for auth URL construction, but no test run has yet confirmed this branch. Compose UI, Android instrumentation, refresh rotation concurrency, migration/reinstall, multi-version and full threat-model tests remain incomplete. | Run CI and add/run emulator and handset test suites. |
-| Release signing and distribution | Release builds compile, but signature verification was skipped. | Owner-configured protected upload keystore, signature verification, Play policy and staged rollout. |
-| SBOM and full licence inventory | A starting component/licence register exists; generated SBOM and resolved transitive dependency report are still open. | Add SBOM + dependency licence artifacts to CI. |
-| Commercial/privacy readiness | In-app privacy text exists, but a public privacy policy, support contact, incident-response process and account/entitlement system are unfinished. | Complete before public or paid launch. |
+| Durable multi-step task engine | Step approval, a narrow WorkManager note-write and recovery policies exist; generalized durable checkpoints, safe pause/resume and idempotency for each supported action are not complete. | Instrumented tests for partial runs, process death, user cancellation, retry, duplicate enqueue, and uncertain outcomes. |
+| User account lifecycle | Supabase email auth, paired device registration/revocation and encrypted sync exist. | End-to-end signup, password recovery, multi-device and session-expiry tests against a non-production test project. |
+| AI provider runtime | Configurable OpenAI-compatible cloud planning and local LiteRT-LM exist. | Deployed non-production gateway health check and authorized provider-generation test. |
+| Android device control | Supported API/intent handoffs only. No generic AccessibilityService, notification reader, screen scraping or silent capture. | Decide any additional platform capabilities only after explicit permission/product-policy design; do not bypass OS restrictions. |
+| Files and backup | Scoped private file CRUD/import/export and encrypted sync for tasks/notes exist. | Device backup/restore and SAF instrumentation tests; larger file and corruption acceptance. |
+| Camera/media and voice | Visible CameraX capture, user-started speech recognition, offline TTS when available. | Physical prompt, recording stop, audio focus, on-device speech package and file playback tests. |
+| Background execution | WorkManager diagnostics and a single database-only note write are supported. | Doze/reboot/process-death, foreground notification, scheduler recovery and resource-limit tests. |
+| Coding engine | Isolated Vercel Sandbox code execution exists behind a disabled-by-default feature flag. | Provision isolated sandbox in preview, verify quotas/cancellation/network denial, then perform authorized sandbox tests. |
+| Browser automation | Read-only public URL inspection exists behind a disabled-by-default feature flag. | Provision browser snapshot in preview and test redirects, DNS rebinding/SSRF edge cases, session revocation and cancellation. |
+| Integration ecosystem | No third-party OAuth integration catalogue or live providers claimed as connected. | Owner-configured OAuth app registrations, exact scopes/redirect URIs, provider-specific permission and revocation tests. |
+| Security/privacy | Core local/cloud data boundary and RLS migration tests exist. | Full independent threat model, device encryption/reinstall, key rotation/deletion, log redaction and privacy review. |
+| Release | Prior artifact run was signed and verified; new workflow scopes signing to protected main. | Run updated CI, verify feature branch unsigned output, then verify signed artifacts only on protected main. Play policy, store listing, support and staged rollout remain open. |
+| Physical acceptance | CI cannot prove hardware behavior. | Install exact artifact on Infinix X6525D and record device profile, model performance, offline behavior, camera/voice, battery/thermal, storage, process-death and recovery evidence. |
 
-## Release rule
+## Current release rule
 
-A green CI build alone is not launch approval. The master prompt requires runtime/device evidence, policy and privacy review, accessible UI checks, security review, documentation and evidence of the exact build being released.
+A green CI build alone is not launch approval. The supplied blueprint requires appropriate runtime/device evidence, policy/privacy review, accessible UI checks, security review, documentation and evidence for the exact build being released. Production deployment remains isolated until separately approved.

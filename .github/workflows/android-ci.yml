@@ -24,33 +24,29 @@ jobs:
       SPACEDRIVE_SUPABASE_ANON_KEY_PREVIEW: sb_publishable_5bYXbuoCxFrwRNfk9h6cqg_CPffGTeI
       SPACEDRIVE_SUPABASE_URL_PRODUCTION: ${{ vars.SPACEDRIVE_SUPABASE_URL_PRODUCTION }}
       SPACEDRIVE_SUPABASE_ANON_KEY_PRODUCTION: ${{ vars.SPACEDRIVE_SUPABASE_ANON_KEY_PRODUCTION }}
-      SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
-      SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
-      SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
-      SPACEDRIVE_KEY_PASSWORD: ${{ secrets.SPACEDRIVE_KEY_PASSWORD }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: "platforms;android-36 build-tools;36.0.0"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "8.14.1"
 
       - name: Set up Node.js for cloud gateway checks
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
 
@@ -63,10 +59,20 @@ jobs:
           npm run db:migration:check
           npm run test:coding
           npm run test:browser
+          npm run test:auth
 
       - name: Restore protected release upload key
-        if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          SPACEDRIVE_KEYSTORE_BASE64: ${{ secrets.SPACEDRIVE_KEYSTORE_BASE64 }}
+          SPACEDRIVE_KEYSTORE_PASSWORD: ${{ secrets.SPACEDRIVE_KEYSTORE_PASSWORD }}
+          SPACEDRIVE_KEY_ALIAS: ${{ secrets.SPACEDRIVE_KEY_ALIAS }}
+          SPACEDRIVE_KEY_PASSWORD: ${{ secrets.SPACEDRIVE_KEY_PASSWORD }}
         run: |
+          if [ -z "$SPACEDRIVE_KEYSTORE_BASE64" ] || [ -z "$SPACEDRIVE_KEYSTORE_PASSWORD" ] || [ -z "$SPACEDRIVE_KEY_ALIAS" ] || [ -z "$SPACEDRIVE_KEY_PASSWORD" ]; then
+            echo "Protected release signing is not configured; this build remains unsigned."
+            exit 0
+          fi
           echo "$SPACEDRIVE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spacedrive-upload.jks"
           chmod 600 "$RUNNER_TEMP/spacedrive-upload.jks"
           echo "SPACEDRIVE_KEYSTORE_FILE=$RUNNER_TEMP/spacedrive-upload.jks" >> "$GITHUB_ENV"
@@ -81,12 +87,16 @@ jobs:
         run: gradle --no-daemon assembleDebug
 
       - name: Assemble release APK and Play App Bundle
+        env:
+          SPACEDRIVE_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.SPACEDRIVE_KEYSTORE_PASSWORD || '' }}
+          SPACEDRIVE_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.SPACEDRIVE_KEY_ALIAS || '' }}
+          SPACEDRIVE_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.SPACEDRIVE_KEY_PASSWORD || '' }}
         run: |
           gradle --no-daemon assembleRelease bundleRelease
           if [ -n "$SPACEDRIVE_KEYSTORE_FILE" ]; then
-            echo "Release outputs were built using the owner-supplied upload key."
+            echo "Release outputs were built using the owner-supplied upload key on protected main."
           else
-            echo "Release outputs are unsigned candidates. Configure all protected SPACEDRIVE_* secrets before distribution."
+            echo "Release outputs are unsigned test candidates. Signing secrets are withheld from feature branches."
           fi
 
       - name: Verify Android build environment isolation
@@ -122,7 +132,7 @@ jobs:
           fi
 
       - name: Verify signed release artifacts
-        if: ${{ env.SPACEDRIVE_KEYSTORE_BASE64 != '' && env.SPACEDRIVE_KEYSTORE_PASSWORD != '' && env.SPACEDRIVE_KEY_ALIAS != '' && env.SPACEDRIVE_KEY_PASSWORD != '' }}
+        if: ${{ github.ref == 'refs/heads/main' && env.SPACEDRIVE_KEYSTORE_FILE != '' }}
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           jarsigner -verify -verbose app/build/outputs/bundle/release/app-release.aab
@@ -133,7 +143,7 @@ jobs:
           find apk bundle -type f \( -name '*.apk' -o -name '*.aab' \) -print0 | xargs -0 -r sha256sum > spacedrive-release-checksums.txt
 
       - name: Upload Android artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: spacedrive-android-builds
           path: |

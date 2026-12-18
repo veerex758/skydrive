@@ -64,7 +64,61 @@ class PlanParserTest {
         )
     }
 
+
     @Test
+    fun resolvesEarlierStepDependenciesAndRoundTripsThem() {
+        val plan = PlanParser.parse(
+            """{"summary":"Prepare and save","steps":[
+              {"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"Open settings"},
+              {"capability":"SAVE_LOCAL_NOTE","target":null,"value":"Save after settings are checked","rationale":"Save the note","depends_on":[0]}
+            ],"limitations":[]}"""
+        )
+        assertEquals(plan.steps[0].id, plan.steps[1].dependsOn.single())
+        val restored = PlanParser.decode(PlanParser.encode(plan))
+        assertEquals(plan.steps[1].dependsOn, restored.steps[1].dependsOn)
+        assertEquals(PlanParser.approvalHash(plan), PlanParser.approvalHash(restored))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsForwardStepDependencies() {
+        PlanParser.parse(
+            """{"summary":"Invalid order","steps":[
+              {"capability":"SAVE_LOCAL_NOTE","target":null,"value":"Save","rationale":"First but depends on next","depends_on":[1]},
+              {"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"Later"}
+            ],"limitations":[]}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsDuplicateStepDependencies() {
+        PlanParser.parse(
+            """{"summary":"Duplicate dependency","steps":[
+              {"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"First"},
+              {"capability":"SAVE_LOCAL_NOTE","target":null,"value":"Save","rationale":"Second","depends_on":[0,0]}
+            ],"limitations":[]}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonIntegerDependencyIndexes() {
+        PlanParser.parse(
+            """{"summary":"Invalid dependency","steps":[
+              {"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"First"},
+              {"capability":"SAVE_LOCAL_NOTE","target":null,"value":"Save","rationale":"Second","depends_on":[0.5]}
+            ],"limitations":[]}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverflowedDependencyIndexes() {
+        PlanParser.parse(
+            """{"summary":"Invalid dependency","steps":[
+              {"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"First"},
+              {"capability":"SAVE_LOCAL_NOTE","target":null,"value":"Save","rationale":"Second","depends_on":[4294967296]}
+            ],"limitations":[]}"""
+        )
+    }
+\n    @Test
     fun approvalHashDoesNotChangeWhenReceiptStatusChanges() {
         val plan = PlanParser.parse(
             """{"summary":"Open settings","steps":[{"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"settings"}],"limitations":[]}"""

@@ -23,10 +23,17 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Device access and rotating refresh credentials encrypted at rest with Android Keystore; provider API credentials and JWT signing secrets are never packaged in the Android APK
 - Strict on-device PlanParser validation remains mandatory for both local and cloud model output
 - Per-step approval UI showing operation-specific details and plan revision hash binding
+- Multi-step dependencies are validated and approval-gated; an external-app handoff stays in Needs review until the user checks the target app and confirms the outcome
 - Supported Android handoffs: open Settings, dialer preparation, HTTPS links, allowlisted app launching, email drafts, calendar event drafts, Clock alarm handoffs and Maps searches
 - Email, calendar, alarm and Maps operations open native apps for user review; SpaceDrive never sends an email, saves an event, confirms an alarm or places a call automatically
 - Private notes saved locally with Android Keystore encryption
 - Room task history and settings encrypted using Android Keystore AES-256-GCM
+- A unified agent runtime is the only task-planning entry point; all generated plans pass a second proposal guard and still require per-step approval
+- Multi-step plans may declare dependencies on earlier steps; SpaceDrive validates the dependency graph, blocks approval until prerequisites are verified, and requires explicit user confirmation after an external-app handoff
+- On-device memory search ranks the latest 100 local tasks and 100 private notes; relevant excerpts are passed only to local inference, never to cloud planning
+- User-managed private memory supports Preference, Project, Fact and Instruction categories, create/edit/delete, encrypted Room storage, and end-to-end encrypted sync as the Supabase preference entity type
+- Private notes can be edited and deleted, with encrypted sync tombstones and audit events
+- Restart recovery returns approved-but-unattempted steps to review and marks attempted steps uncertain, invalidating prior approval hashes
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
 - User-started on-device speech recognition and offline TTS when an installed local voice exists
@@ -52,7 +59,7 @@ The Android build embeds the public endpoint `https://spacedrive-nine.vercel.app
 
 The optional Vercel gateway lives in `cloud/`. Set the Vercel project's root directory to `cloud` and configure its server-side environment variables as documented in [cloud/README.md](cloud/README.md). The gateway requires an HTTPS provider endpoint, server-side provider key, signed access-token secret and Upstash Redis REST credentials for fail-closed per-device rate limiting. A no-cost GET /api/v1/health route is implemented to check server configuration and Redis PING without calling the AI provider; it does not prove model-provider generation succeeds. The route is not yet deployed to the current Production deployment, so cloud health verification remains outstanding.
 
-Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; it does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-generated one-time pairing codes and beta rate limits are not a complete commercial account, subscription or billing system.
+Cloud AI is disabled by default. Automatic mode prefers on-device inference and may fall back to cloud only after the user explicitly enables it. Cloud only mode also requires the same opt-in. The gateway accepts only the current task request text; local memory context is deliberately omitted from cloud requests. It does not accept files, screen captures, notifications, credentials, private notes or saved task history. Operator-generated one-time pairing codes and beta rate limits are not a complete commercial account, subscription or billing system.
 
 ## Release signing
 

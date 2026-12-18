@@ -78,6 +78,11 @@ if (!browserRoute.includes("SPACEDRIVE_BROWSER_SANDBOX_ENABLED !== \"true\"") ||
 if (contract.properties.steps.maxItems !== 5 || contract.properties.steps.minItems !== 1) {
   fail("shared task-plan schema must bound plan steps to 1..5");
 }
+const dependencySchema = contract.properties.steps.items.properties.depends_on;
+if (dependencySchema?.type !== "array" || dependencySchema.uniqueItems !== true ||
+    !planRoute.includes("item.depends_on") || !kotlin.includes("dependsOn")) {
+  fail("optional step dependencies must be represented and validated by schema, cloud and Android");
+}
 
 if (!process.exitCode) {
   process.stdout.write(

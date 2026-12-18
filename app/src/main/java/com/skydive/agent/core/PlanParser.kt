@@ -28,6 +28,7 @@ object PlanParser {
         require(rawSteps.length() in 1..MAX_STEPS) { "Plans must contain between 1 and 5 steps." }
 
         val steps = ArrayList<PlanStep>(rawSteps.length())
+        val stepIds = List(rawSteps.length()) { UUID.randomUUID().toString() }
         for (index in 0 until rawSteps.length()) {
             val raw = rawSteps.optJSONObject(index)
                 ?: throw IllegalArgumentException("Plan step " + (index + 1) + " is not an object.")
@@ -40,14 +41,39 @@ object PlanParser {
             val rationale = raw.optString("rationale").trim().take(240)
             val value = raw.optString("value").takeIf { it.isNotBlank() && it != "null" }
             val validated = validateOperation(capability, value)
+            val rawDependencies = when {
+                !raw.has("depends_on") || raw.isNull("depends_on") -> JSONArray()
+                raw.opt("depends_on") is JSONArray -> raw.getJSONArray("depends_on")
+                else -> throw IllegalArgumentException("Step dependencies must be an array of earlier step indexes.")
+            }
+            require(rawDependencies.length() <= index) {
+                "A step can depend only on earlier steps in the plan."
+            }
+            val dependencyIndexes = (0 until rawDependencies.length()).map { dependencyIndex ->
+                val rawIndex = rawDependencies.opt(dependencyIndex)
+                require(rawIndex is Number && rawIndex.toDouble() % 1.0 == 0.0) {
+                    "A step dependency must be a whole-number index."
+                }
+                val resolvedLong = rawIndex.toLong()
+                require(rawIndex.toDouble() == resolvedLong.toDouble() &&
+                    resolvedLong >= 0L && resolvedLong < index.toLong()
+                ) {
+                    "A step can depend only on earlier steps in the plan."
+                }
+                resolvedLong.toInt()
+            }
+            require(dependencyIndexes.distinct().size == dependencyIndexes.size) {
+                "A step cannot list the same dependency more than once."
+            }
 
             steps += PlanStep(
-                id = UUID.randomUUID().toString(),
+                id = stepIds[index],
                 capability = capability,
                 target = validated.target,
                 value = validated.value,
                 rationale = rationale.ifBlank { "Requested operation." },
-                risk = validated.risk
+                risk = validated.risk,
+                dependsOn = dependencyIndexes.map { stepIds[it] }
             )
         }
 
@@ -305,6 +331,9 @@ object PlanParser {
                     .put("risk", step.risk.name)
                     .put("status", step.status.name)
                     .put("resultMessage", step.resultMessage)
+                    .put("dependsOn", JSONArray().also { dependencies ->
+                        step.dependsOn.forEach { dependencies.put(it) }
+                    })
             )
         }
         root.put("steps", steps)
@@ -327,7 +356,10 @@ object PlanParser {
                 rationale = item.optString("rationale"),
                 risk = RiskLevel.valueOf(item.getString("risk")),
                 status = StepStatus.valueOf(item.optString("status", StepStatus.AWAITING_APPROVAL.name)),
-                resultMessage = item.optString("resultMessage").takeIf { it.isNotBlank() && it != "null" }
+                resultMessage = item.optString("resultMessage").takeIf { it.isNotBlank() && it != "null" },
+                dependsOn = item.optJSONArray("dependsOn")?.let { dependencies ->
+                    (0 until dependencies.length()).map { dependencies.getString(it) }
+                }.orEmpty()
             )
         }
         val rawLimits = root.optJSONArray("limitations") ?: JSONArray()
@@ -346,6 +378,9 @@ object PlanParser {
                     .put("target", step.target)
                     .put("value", step.value)
                     .put("risk", step.risk.name)
+                    .put("dependsOn", JSONArray().also { dependencies ->
+                        step.dependsOn.forEach { dependencies.put(it) }
+                    })
             )
         }
         canonical.put("steps", steps)

@@ -67,6 +67,25 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Store listing, privacy policy, support and staged rollout
 
 
+## Unified runtime and local memory increment
+
+- [x] Route task creation through one SpaceDriveAgentRuntime entry point.
+- [x] Run a final proposal guard after provider parsing; reject duplicate identifiers, oversized steps and any proposal that arrives approved or already executed.
+- [x] Search the latest 100 local tasks and 100 encrypted private notes using a bounded, local-only ranking index.
+- [x] Add relevant memory excerpts to local-model prompts as explicitly untrusted data.
+- [x] Add a separate user-managed encrypted memory collection for preferences, projects, facts and instructions.
+- [x] Add create/edit/delete controls and synchronize memory as client-encrypted Supabase preference records with conflict/deletion tombstones.
+- [x] Keep local memory out of cloud planning requests; cloud receives only the current user task request.
+- [x] Add private-note editing and deletion with encrypted persistence, audit events and sync tombstones.
+- [x] Reconcile every interrupted task on app restart: unattempted approvals return to review; attempted operations become UNKNOWN and require outcome verification.
+- [x] Add unit tests for memory ranking/bounds, plan proposal guards and task recovery outcomes.
+- [x] Add optional dependency references to the plan contract; validate earlier-step ordering and reject forward references.
+- [x] Block approval until dependencies reach VERIFIED; HANDOFF_OPENED remains incomplete until the user confirms the external outcome.
+- [x] Keep the parent task in NEEDS_REVIEW after an external-app handoff; only verified or explicitly rejected steps may resolve the task as completed/rejected.
+- [x] Record user-confirmed handoff outcomes in encrypted task history and audit events.
+- [ ] Add a user-editable preferences/memory collection separate from notes and task history.
+- [ ] Add generalized durable pause/resume, idempotency keys and compensation/recovery for every eligible operation.
+
 ## Phase 2 interaction and operations slice
 
 - [x] User-started Android on-device speech-to-text. Transcripts populate the request field and require review before submission. No online speech fallback is used.

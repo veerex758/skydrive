@@ -72,9 +72,11 @@ import com.skydive.agent.core.AuditEvent
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
 import com.skydive.agent.core.PlanParser
+import com.skydive.agent.core.MemoryCategory
 import com.skydive.agent.core.PlanStep
 import com.skydive.agent.core.PairingCodeRules
 import com.skydive.agent.core.PrivateNote
+import com.skydive.agent.core.PrivateMemory
 import com.skydive.agent.core.RiskLevel
 import com.skydive.agent.core.SpaceDriveUiState
 import com.skydive.agent.core.SpaceDriveViewModel
@@ -217,7 +219,8 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onApprove = viewModel::approveAndExecute,
                 onReject = viewModel::rejectStep,
                 onRemove = viewModel::removeStep,
-                onDelete = viewModel::deleteTask
+                onDelete = viewModel::deleteTask,
+                onConfirmHandoff = viewModel::confirmHandoffOutcome
             )
             Destination.MODELS -> ModelsScreen(
                 Modifier.padding(padding),
@@ -238,7 +241,16 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onCancelLocalStep = viewModel::cancelLocalBackgroundStep
             )
             Destination.ACTIVITY -> ActivityScreen(
-                Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
+                Modifier.padding(padding),
+                state.tasks,
+                state.notes,
+                state.memories,
+                state.auditEvents,
+                onUpdateNote = viewModel::updateLocalNote,
+                onDeleteNote = viewModel::deleteLocalNote,
+                onAddMemory = viewModel::addMemory,
+                onUpdateMemory = viewModel::updateMemory,
+                onDeleteMemory = viewModel::deleteMemory
             )
             Destination.CODE -> CodingWorkspaceScreen(
                 modifier = Modifier.padding(padding),
@@ -415,7 +427,8 @@ private fun TasksScreen(
     onApprove: (String, String) -> Unit,
     onReject: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onConfirmHandoff: (String, String) -> Unit
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -426,7 +439,9 @@ private fun TasksScreen(
         if (tasks.isEmpty()) {
             EmptyState("No tasks yet", "Create a task in Assistant. Saved plans stay on this device.")
         } else {
-            tasks.forEach { task -> TaskCard(task, onApprove, onReject, onRemove, onDelete) }
+            tasks.forEach { task ->
+                TaskCard(task, onApprove, onReject, onRemove, onDelete, onConfirmHandoff)
+            }
         }
     }
 }
@@ -437,9 +452,11 @@ private fun TaskCard(
     onApprove: (String, String) -> Unit,
     onReject: (String, String) -> Unit,
     onRemove: (String, String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onConfirmHandoff: (String, String) -> Unit
 ) {
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
+    var confirmHandoff by remember { mutableStateOf<PlanStep?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Card(
@@ -484,6 +501,38 @@ private fun TaskCard(
                             }
                         }
                     }
+                    if (step.dependsOn.isNotEmpty()) {
+                        val readiness = TaskDependencyPolicy.readiness(task.plan, step.id)
+                        val dependencyLabels = step.dependsOn.mapNotNull { dependencyId ->
+                            val dependencyIndex = task.plan.steps.indexOfFirst { it.id == dependencyId }
+                            if (dependencyIndex < 0) null
+                            else "Step " + (dependencyIndex + 1) + " (" +
+                                task.plan.steps[dependencyIndex].status.name.replace('_', ' ') + ")"
+                        }
+                        Text(
+                            "Depends on: " + dependencyLabels.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        when (readiness) {
+                            StepReadiness.READY -> Unit
+                            StepReadiness.WAITING -> Text(
+                                "Waiting for prerequisite steps to complete and be verified.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            StepReadiness.BLOCKED -> Text(
+                                "A prerequisite was rejected, failed, interrupted or only opened in another app. This step is blocked until the plan is reviewed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            StepReadiness.INVALID -> Text(
+                                "This plan has an invalid dependency reference and must be rebuilt.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     Text(
                         "Risk: " + step.risk.name + " · " + step.status.name.replace('_', ' '),
                         style = MaterialTheme.typography.labelSmall,
@@ -496,12 +545,14 @@ private fun TaskCard(
                     }
 
                     if (step.status == StepStatus.AWAITING_APPROVAL) {
+                        val readiness = TaskDependencyPolicy.readiness(task.plan, step.id)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
                                     if (step.risk == RiskLevel.MEDIUM) confirmStep = step
                                     else onApprove(task.id, step.id)
                                 },
+                                enabled = readiness == StepReadiness.READY,
                                 modifier = Modifier.weight(1f)
                             ) { Text(approvalLabel(step)) }
                             OutlinedButton(onClick = { onReject(task.id, step.id) }) {
@@ -509,9 +560,29 @@ private fun TaskCard(
                             }
                         }
                         if (task.plan.steps.size > 1 && task.state.name == "NEEDS_REVIEW") {
-                            TextButton(onClick = { onRemove(task.id, step.id) }) {
+                            val canRemove = TaskDependencyPolicy.canRemoveStep(task.plan, step.id)
+                            TextButton(
+                                onClick = { onRemove(task.id, step.id) },
+                                enabled = canRemove
+                            ) {
                                 Text("Remove this step and review again")
                             }
+                            if (!canRemove) {
+                                Text(
+                                    "Other steps depend on this prerequisite. Remove dependent steps first.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else if (step.status == StepStatus.HANDOFF_OPENED) {
+                        Text(
+                            "SpaceDrive opened the target app, but cannot verify what happened inside it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { confirmHandoff = step }) {
+                            Text("Review and confirm outcome")
                         }
                     } else if (step.status == StepStatus.APPROVED || step.status == StepStatus.ATTEMPTED) {
                         Text(
@@ -561,12 +632,33 @@ private fun TaskCard(
         )
     }
 
+    confirmHandoff?.let { step ->
+        AlertDialog(
+            onDismissRequest = { confirmHandoff = null },
+            title = { Text("Confirm handoff outcome?") },
+            text = {
+                Text(
+                    "Only confirm after you have checked the target app and verified this step's intended result. SpaceDrive cannot inspect or independently verify the external app. Your confirmation is recorded in local task history and may unlock dependent steps."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmHandoff = null
+                    onConfirmHandoff(task.id, step.id)
+                }) { Text("I verified the outcome") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmHandoff = null }) { Text("Not yet") }
+            }
+        )
+    }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this task?") },
             text = {
-                Text("This permanently deletes the task request, plan and encrypted task history from this phone. It does not delete saved notes or the installed model.")
+                Text("This permanently deletes task requests, plans, notes and activity history from this phone. Explicit saved memories and the installed model are kept; delete those separately in Activity or Models.")
             },
             confirmButton = {
                 Button(onClick = {
@@ -744,8 +836,43 @@ private fun ActivityScreen(
     modifier: Modifier,
     tasks: List<TaskRecord>,
     notes: List<PrivateNote>,
-    auditEvents: List<AuditEvent>
+    memories: List<PrivateMemory>,
+    auditEvents: List<AuditEvent>,
+    onUpdateNote: (String, String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onAddMemory: (String, MemoryCategory, String) -> Unit,
+    onUpdateMemory: (String, String, MemoryCategory, String) -> Unit,
+    onDeleteMemory: (String) -> Unit
 ) {
+    var memoryQuery by rememberSaveable { mutableStateOf("") }
+    var editingNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingNoteText by rememberSaveable { mutableStateOf("") }
+    var notePendingDelete by remember { mutableStateOf<PrivateNote?>(null) }
+    var showMemoryEditor by rememberSaveable { mutableStateOf(false) }
+    var memoryEditorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var memoryEditorTitle by rememberSaveable { mutableStateOf("") }
+    var memoryEditorCategory by rememberSaveable { mutableStateOf(MemoryCategory.PREFERENCE.name) }
+    var memoryEditorContent by rememberSaveable { mutableStateOf("") }
+    var memoryPendingDelete by remember { mutableStateOf<PrivateMemory?>(null) }
+    val query = memoryQuery.trim()
+    val visibleTasks = tasks.filter {
+        query.isBlank() || it.request.contains(query, ignoreCase = true) ||
+            it.plan.summary.contains(query, ignoreCase = true) ||
+            it.state.name.contains(query, ignoreCase = true)
+    }
+    val visibleNotes = notes.filter {
+        query.isBlank() || it.text.contains(query, ignoreCase = true)
+    }
+    val visibleMemories = memories.filter {
+        query.isBlank() ||
+            it.title.contains(query, ignoreCase = true) ||
+            it.content.contains(query, ignoreCase = true) ||
+            it.category.label.contains(query, ignoreCase = true)
+    }
+    val visibleEvents = auditEvents.filter {
+        query.isBlank() || it.eventType.contains(query, ignoreCase = true) ||
+            it.details.contains(query, ignoreCase = true)
+    }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
@@ -754,14 +881,169 @@ private fun ActivityScreen(
         PageHeading(
             "LOCAL RECORD",
             "Activity",
-            "Task requests, approval receipts and private notes are stored encrypted on this device."
+            "Task history, private notes and user-managed memories are encrypted on this device. External-app handoffs remain unverified until you confirm the outcome."
         )
-        if (tasks.isEmpty() && notes.isEmpty() && auditEvents.isEmpty()) {
-            EmptyState("No activity yet", "Saved tasks, security events and local notes will appear here.")
+        OutlinedTextField(
+            value = memoryQuery,
+            onValueChange = { memoryQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search private memory and activity") },
+            placeholder = { Text("Search notes, task requests or history") }
+        )
+        Text(
+            "Search stays on this device. Relevant notes and completed task context may inform local planning; private memory is never added to cloud AI requests.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Eyebrow("SAVED MEMORY")
+        Text(
+            "Keep preferences, project context and instructions that SpaceDrive may retrieve for relevant local planning. Memory is encrypted on this device and included in encrypted sync when your account sync is enabled.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = {
+                memoryEditorId = null
+                memoryEditorTitle = ""
+                memoryEditorContent = ""
+                memoryEditorCategory = MemoryCategory.PREFERENCE.name
+                showMemoryEditor = true
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Add a saved memory") }
+        if (showMemoryEditor) {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text(
+                        if (memoryEditorId == null) "New saved memory" else "Edit saved memory",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    OutlinedTextField(
+                        value = memoryEditorTitle,
+                        onValueChange = { memoryEditorTitle = it.take(100) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Title") },
+                        placeholder = { Text("e.g. Preferred coding language") }
+                    )
+                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        MemoryCategory.values().toList().chunked(2).forEach { rowCategories ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                rowCategories.forEach { category ->
+                                    FilterChip(
+                                        selected = memoryEditorCategory == category.name,
+                                        onClick = { memoryEditorCategory = category.name },
+                                        label = { Text(category.label) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = memoryEditorContent,
+                        onValueChange = { memoryEditorContent = it.take(2_000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 7,
+                        label = { Text("Memory content") },
+                        placeholder = { Text("Write only information you want SpaceDrive to remember.") }
+                    )
+                    Text(
+                        memoryEditorContent.length.toString() + " / 2,000 characters",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val category = runCatching {
+                                    MemoryCategory.valueOf(memoryEditorCategory)
+                                }.getOrDefault(MemoryCategory.PREFERENCE)
+                                val id = memoryEditorId
+                                if (id == null) {
+                                    onAddMemory(memoryEditorTitle, category, memoryEditorContent)
+                                } else {
+                                    onUpdateMemory(id, memoryEditorTitle, category, memoryEditorContent)
+                                }
+                                showMemoryEditor = false
+                                memoryEditorId = null
+                                memoryEditorTitle = ""
+                                memoryEditorContent = ""
+                            },
+                            enabled = memoryEditorTitle.isNotBlank() &&
+                                memoryEditorContent.isNotBlank() &&
+                                memoryEditorTitle.length <= 100 &&
+                                memoryEditorContent.length <= 2_000
+                        ) { Text("Save memory") }
+                        TextButton(onClick = {
+                            showMemoryEditor = false
+                            memoryEditorId = null
+                            memoryEditorTitle = ""
+                            memoryEditorContent = ""
+                        }) { Text("Cancel") }
+                    }
+                }
+            }
         }
-        if (tasks.isNotEmpty()) {
+        if (visibleMemories.isNotEmpty()) {
+            visibleMemories.forEach { memory ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text(
+                            memory.category.label.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(memory.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(memory.content, style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Updated " + formatDate(memory.updatedAt),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(onClick = {
+                                memoryEditorId = memory.id
+                                memoryEditorTitle = memory.title
+                                memoryEditorContent = memory.content
+                                memoryEditorCategory = memory.category.name
+                                showMemoryEditor = true
+                            }) { Text("Edit") }
+                            TextButton(onClick = { memoryPendingDelete = memory }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
+        if (visibleTasks.isEmpty() && visibleNotes.isEmpty() && visibleMemories.isEmpty() && visibleEvents.isEmpty()) {
+            EmptyState(
+                if (query.isBlank()) "No activity yet" else "No matching local memory",
+                if (query.isBlank()) "Saved tasks, security events, private notes and explicit memories will appear here."
+                else "Try another search term. Nothing was sent to a cloud service."
+            )
+        }
+        if (visibleTasks.isNotEmpty()) {
             Eyebrow("TASK HISTORY")
-            tasks.forEach { task ->
+            visibleTasks.forEach { task ->
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -784,9 +1066,9 @@ private fun ActivityScreen(
                 }
             }
         }
-        if (auditEvents.isNotEmpty()) {
+        if (visibleEvents.isNotEmpty()) {
             Eyebrow("SECURITY & PERMISSION HISTORY")
-            auditEvents.forEach { event ->
+            visibleEvents.forEach { event ->
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -808,23 +1090,93 @@ private fun ActivityScreen(
                 }
             }
         }
-        if (notes.isNotEmpty()) {
+        if (visibleNotes.isNotEmpty()) {
             Eyebrow("PRIVATE NOTES")
-            notes.forEach { note ->
+            visibleNotes.forEach { note ->
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(note.text, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            formatDate(note.createdAt),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (editingNoteId == note.id) {
+                            OutlinedTextField(
+                                value = editingNoteText,
+                                onValueChange = { editingNoteText = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 3,
+                                maxLines = 8,
+                                label = { Text("Edit private note") }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        onUpdateNote(note.id, editingNoteText)
+                                        editingNoteId = null
+                                        editingNoteText = ""
+                                    },
+                                    enabled = editingNoteText.isNotBlank() && editingNoteText.length <= 4_000
+                                ) { Text("Save") }
+                                TextButton(onClick = {
+                                    editingNoteId = null
+                                    editingNoteText = ""
+                                }) { Text("Cancel") }
+                            }
+                        } else {
+                            Text(note.text, style = MaterialTheme.typography.bodyMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    formatDate(note.createdAt),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = {
+                                    editingNoteId = note.id
+                                    editingNoteText = note.text
+                                }) { Text("Edit") }
+                                TextButton(onClick = { notePendingDelete = note }) { Text("Delete") }
+                            }
+                        }
                     }
                 }
             }
+        }
+        if (memoryPendingDelete != null) {
+            AlertDialog(
+                onDismissRequest = { memoryPendingDelete = null },
+                title = { Text("Delete saved memory?") },
+                text = {
+                    Text("This removes the encrypted memory from this device and records a deletion tombstone for encrypted sync across your devices.")
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        memoryPendingDelete?.let { onDeleteMemory(it.id) }
+                        memoryPendingDelete = null
+                    }) { Text("Delete memory") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { memoryPendingDelete = null }) { Text("Cancel") }
+                }
+            )
+        }
+        if (notePendingDelete != null) {
+            AlertDialog(
+                onDismissRequest = { notePendingDelete = null },
+                title = { Text("Delete private note?") },
+                text = { Text("This removes the note from this device and records a deletion tombstone for encrypted sync. This cannot be undone here.") },
+                confirmButton = {
+                    Button(onClick = {
+                        notePendingDelete?.let { onDeleteNote(it.id) }
+                        notePendingDelete = null
+                    }) { Text("Delete note") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { notePendingDelete = null }) { Text("Cancel") }
+                }
+            )
         }
     }
 }
@@ -1356,7 +1708,7 @@ private fun SettingsScreen(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear local history?") },
             text = {
-                Text("Saved tasks and private notes will be deleted. Your installed model and appearance setting will remain.")
+                Text("Saved tasks, private notes and local activity history will be deleted. Explicit saved memories, your account, installed model and appearance setting will remain. Delete saved memories separately in Activity.")
             },
             confirmButton = {
                 Button(onClick = { confirmClear = false; onClearHistory() }) { Text("Clear history") }

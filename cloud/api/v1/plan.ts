@@ -114,6 +114,9 @@ OPEN_MAPS_SEARCH: open a Maps search handoff. value JSON {"query":"place or addr
 Never propose sending messages, making calls, purchases, payments, credential entry, reading notifications,
 screen capture, arbitrary app taps, shell commands, accessibility automation, or any unlisted capability.
 Return between one and five steps. Each step requires capability, target, value, and rationale.
+When a step depends on an earlier step, add optional "depends_on": [0] using zero-based indexes
+into the steps array. Dependencies may reference earlier steps only; omit the property for independent steps.
+Order steps so every prerequisite appears before its dependent step.
 Do not include markdown fences or commentary.
 `.trim();
 
@@ -258,15 +261,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       !Array.isArray(planObject.steps) ||
       planObject.steps.length < 1 ||
       planObject.steps.length > 5 ||
-      !planObject.steps.every((step) => {
+      !planObject.steps.every((step, index) => {
         if (!step || typeof step !== "object") return false;
         const item = step as {
           capability?: unknown;
           target?: unknown;
           value?: unknown;
           rationale?: unknown;
+          depends_on?: unknown;
         };
-        return typeof item.capability === "string" &&
+        const dependenciesValid = item.depends_on === undefined ||
+          (Array.isArray(item.depends_on) &&
+            item.depends_on.length <= index &&
+            new Set(item.depends_on).size === item.depends_on.length &&
+            item.depends_on.every((dependency) =>
+              typeof dependency === "number" &&
+              Number.isInteger(dependency) &&
+              dependency >= 0 &&
+              dependency < index
+            ));
+        return dependenciesValid &&
+          typeof item.capability === "string" &&
           ALLOWED_CAPABILITIES.has(item.capability) &&
           (item.target === null || (typeof item.target === "string" && item.target.length <= 240)) &&
           (item.value === null || (typeof item.value === "string" && item.value.length <= MAX_REQUEST_CHARS)) &&

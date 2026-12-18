@@ -160,6 +160,7 @@ class ApprovedLocalStepWorker(
         return TaskRepository(
             database.taskDao(),
             database.noteDao(),
+            database.agentMemoryDao(),
             database.secureSettingDao(),
             database.auditDao(),
             database.syncMetadataDao(),

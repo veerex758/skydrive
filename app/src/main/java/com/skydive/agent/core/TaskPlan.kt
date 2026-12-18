@@ -33,7 +33,8 @@ data class PlanStep(
     val rationale: String,
     val risk: RiskLevel,
     val status: StepStatus = StepStatus.AWAITING_APPROVAL,
-    val resultMessage: String? = null
+    val resultMessage: String? = null,
+    val dependsOn: List<String> = emptyList()
 )
 
 data class TaskPlan(

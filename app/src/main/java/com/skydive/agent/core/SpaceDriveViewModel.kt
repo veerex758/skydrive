@@ -45,6 +45,7 @@ private data class StoredCloudSession(
 data class SpaceDriveUiState(
     val tasks: List<TaskRecord> = emptyList(),
     val notes: List<PrivateNote> = emptyList(),
+    val memories: List<PrivateMemory> = emptyList(),
     val auditEvents: List<AuditEvent> = emptyList(),
     val accountConfigured: Boolean = false,
     val accountBusy: Boolean = false,
@@ -98,6 +99,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private val repository = TaskRepository(
         database.taskDao(),
         database.noteDao(),
+        database.agentMemoryDao(),
         database.secureSettingDao(),
         database.auditDao(),
         database.syncMetadataDao(),
@@ -121,6 +123,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         accessTokenProvider = { validCloudAccessToken() }
     )
     private val planner = TaskPlanner(localModel, cloudPlanner)
+    private val agentRuntime = SpaceDriveAgentRuntime(planner, repository::localMemoryContext)
     private val executor = ApprovedActionExecutor(application, database.noteDao(), vault)
 
     private val _uiState = MutableStateFlow(SpaceDriveUiState())
@@ -180,6 +183,11 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             repository.observeNotes().collect { notes ->
                 _uiState.update { it.copy(notes = notes) }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeMemories().collect { memories ->
+                _uiState.update { it.copy(memories = memories) }
             }
         }
         viewModelScope.launch {
@@ -788,7 +796,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 mode = routingState.aiRoutingMode,
                 allowCloudAi = cloudConsentValid
             )
-            val result = planner.createPlan(request, preferences)
+            val result = agentRuntime.prepareTask(request, preferences)
             result.fold(
                 onSuccess = { plan ->
                     if (blockIfStopped()) return@fold
@@ -1067,6 +1075,72 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 stepId,
                 "The user cancelled this background operation. Review and approve it again before retrying."
             )
+        }
+    }
+
+    fun updateLocalNote(noteId: String, text: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.updateLocalNote(noteId, text) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The private note could not be updated.")
+                    }
+                }
+        }
+    }
+
+    fun deleteLocalNote(noteId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.deleteLocalNote(noteId) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The private note could not be deleted.")
+                    }
+                }
+        }
+    }
+
+    fun addMemory(title: String, category: MemoryCategory, content: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.addMemory(title, category, content) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The private memory could not be saved.")
+                    }
+                }
+        }
+    }
+
+    fun updateMemory(id: String, title: String, category: MemoryCategory, content: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.updateMemory(id, title, category, content) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The private memory could not be updated.")
+                    }
+                }
+        }
+    }
+
+    fun deleteMemory(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.deleteMemory(id) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The private memory could not be deleted.")
+                    }
+                }
+        }
+    }
+
+    fun confirmHandoffOutcome(taskId: String, stepId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.confirmHandoffOutcome(taskId, stepId) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(planningError = failure.message ?: "The handoff outcome could not be confirmed.")
+                    }
+                }
         }
     }
 

@@ -40,12 +40,18 @@ data class CloudCodeRunResult(
     val durationMs: Long
 )
 
+interface CloudPlanService {
+    suspend fun isConfigured(): Boolean
+    fun hasValidatedInternet(): Boolean
+    suspend fun createPlan(request: String): Result<TaskPlan>
+}
+
 class CloudTaskPlanner(
     context: Context,
     private val endpoint: String,
     private val hasCredentialsProvider: suspend () -> Boolean,
     private val accessTokenProvider: suspend () -> String?
-) {
+) : CloudPlanService {
     private val appContext = context.applicationContext
     private val codeConnectionLock = Any()
     @Volatile private var activeCodeConnection: HttpsURLConnection? = null
@@ -206,7 +212,7 @@ class CloudTaskPlanner(
         }
     }
 
-    suspend fun isConfigured(): Boolean {
+    override suspend fun isConfigured(): Boolean {
         if (endpoint.isBlank()) return false
         val parsed = Uri.parse(endpoint)
         if (parsed.scheme != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
@@ -215,7 +221,7 @@ class CloudTaskPlanner(
         return hasCredentialsProvider()
     }
 
-    fun hasValidatedInternet(): Boolean = try {
+    override fun hasValidatedInternet(): Boolean = try {
         val manager = appContext.getSystemService(ConnectivityManager::class.java)
         val network = manager?.activeNetwork
         val capabilities = if (manager != null && network != null) {
@@ -288,7 +294,7 @@ class CloudTaskPlanner(
         }
     }
 
-    suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
+    override suspend fun createPlan(request: String): Result<TaskPlan> = withContext(Dispatchers.IO) {
         var connection: HttpsURLConnection? = null
         try {
             val cleanRequest = request.trim()
