@@ -16,8 +16,10 @@ import com.skydive.agent.data.TaskEntity
 import com.skydive.agent.data.SyncMetadataDao
 import com.skydive.agent.data.SyncMetadataEntity
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class PrivateNote(
@@ -107,7 +109,8 @@ class TaskRepository(
             }
         }
 
-    suspend fun searchMemory(query: String, limit: Int = 5): List<LocalMemoryHit> {
+    suspend fun searchMemory(query: String, limit: Int = 5): List<LocalMemoryHit> =
+        withContext(Dispatchers.IO) {
         val records = mutableListOf<LocalMemoryRecord>()
         taskDao.findRecentForMemory().forEach { entity ->
             runCatching { entity.toDomain() }.getOrNull()?.let { task ->
@@ -142,7 +145,7 @@ class TaskRepository(
                 )
             }
         }
-        return LocalMemorySearch.search(query, records, limit)
+        LocalMemorySearch.search(query, records, limit)
     }
 
     suspend fun localMemoryContext(query: String): String =
