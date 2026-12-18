@@ -231,7 +231,8 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
             Destination.LIVE -> LiveOperationsScreen(
                 Modifier.padding(padding),
                 state.tasks,
-                emergencyStopActive = state.emergencyStopActive
+                emergencyStopActive = state.emergencyStopActive,
+                onCancelLocalStep = viewModel::cancelLocalBackgroundStep
             )
             Destination.ACTIVITY -> ActivityScreen(
                 Modifier.padding(padding), state.tasks, state.notes, state.auditEvents

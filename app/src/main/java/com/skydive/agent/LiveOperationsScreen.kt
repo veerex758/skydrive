@@ -35,7 +35,8 @@ import com.skydive.agent.operations.DeviceDiagnosticsWorker
 fun LiveOperationsScreen(
     modifier: Modifier,
     tasks: List<TaskRecord>,
-    emergencyStopActive: Boolean = false
+    emergencyStopActive: Boolean = false,
+    onCancelLocalStep: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -170,7 +171,7 @@ fun LiveOperationsScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                         if (active) LinearProgressIndicator(
-                            progress = { progress / 100f },
+                            progress = progress / 100f,
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (!status.isNullOrBlank()) {
@@ -184,7 +185,7 @@ fun LiveOperationsScreen(
                         }
                         if (active) {
                             OutlinedButton(
-                                onClick = { workManager.cancelWorkById(info.id) },
+                                onClick = { onCancelLocalStep(taskId, stepId) },
                                 enabled = !emergencyStopActive
                             ) { Text("Cancel operation") }
                         }
