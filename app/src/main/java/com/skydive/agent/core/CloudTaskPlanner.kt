@@ -7,6 +7,8 @@ import android.net.Uri
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,7 +88,9 @@ class CloudTaskPlanner(
                 "The selected entry point is missing from the workspace."
             }
 
+            currentCoroutineContext().ensureActive()
             val token = accessTokenProvider()?.trim()
+            currentCoroutineContext().ensureActive()
             require(!token.isNullOrBlank()) {
                 "Pair this phone to SpaceDrive cloud services before running code."
             }
@@ -94,6 +98,7 @@ class CloudTaskPlanner(
             connection = URL(runEndpoint).openConnection() as? HttpsURLConnection
                 ?: throw IllegalStateException("The code runner requires HTTPS.")
             synchronized(codeConnectionLock) {
+                currentCoroutineContext().ensureActive()
                 check(activeCodeConnection == null) { "A coding run is already active." }
                 activeCodeConnection = connection
             }
@@ -124,8 +129,10 @@ class CloudTaskPlanner(
                 "The complete coding request exceeds 112 KiB."
             }
             connection.setFixedLengthStreamingMode(payload.size)
+            currentCoroutineContext().ensureActive()
             connection.outputStream.use { it.write(payload) }
 
+            currentCoroutineContext().ensureActive()
             val statusCode = connection.responseCode
             val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.use { input ->

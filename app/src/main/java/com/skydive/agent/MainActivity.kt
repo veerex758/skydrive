@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PlayCircleOutline
@@ -112,7 +113,8 @@ private enum class Destination(val label: String, val icon: ImageVector) {
     MODELS("Models", Icons.Outlined.Memory),
     LIVE("Live", Icons.Outlined.PlayCircleOutline),
     ACTIVITY("Activity", Icons.Outlined.History),
-    SETTINGS("Settings", Icons.Outlined.Settings)
+    SETTINGS("Settings", Icons.Outlined.Settings),
+    CODE("Code", Icons.Outlined.Code)
 }
 
 @Composable
@@ -182,7 +184,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                Destination.values().forEach { destination ->
+                Destination.values().filterNot { it == Destination.CODE }.forEach { destination ->
                     NavigationBarItem(
                         selected = selected == destination.name,
                         onClick = { selected = destination.name },
@@ -206,7 +208,8 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onOpenTasks = { selected = Destination.TASKS.name },
                 onOpenModels = { selected = Destination.MODELS.name },
                 onOpenActivity = { selected = Destination.ACTIVITY.name },
-                onOpenSettings = { selected = Destination.SETTINGS.name }
+                onOpenSettings = { selected = Destination.SETTINGS.name },
+                onOpenCode = { selected = Destination.CODE.name }
             )
             Destination.TASKS -> TasksScreen(
                 Modifier.padding(padding),
@@ -236,6 +239,15 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
             )
             Destination.ACTIVITY -> ActivityScreen(
                 Modifier.padding(padding), state.tasks, state.notes, state.auditEvents
+            )
+            Destination.CODE -> CodingWorkspaceScreen(
+                modifier = Modifier.padding(padding),
+                state = state,
+                onRun = viewModel::runApprovedCode,
+                onCancel = viewModel::cancelCodeRun,
+                onClearResult = viewModel::clearCodeRunResult,
+                onBack = { selected = Destination.ASSISTANT.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.SETTINGS -> SettingsScreen(
                 Modifier.padding(padding),

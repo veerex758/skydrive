@@ -61,7 +61,8 @@ fun SpaceDriveDashboard(
     onOpenTasks: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenActivity: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenCode: () -> Unit
 ) {
     var request by rememberSaveable { mutableStateOf("") }
     val canPlan = when (state.aiRoutingMode) {
@@ -208,6 +209,7 @@ fun SpaceDriveDashboard(
                     Text("Workspace", color = SpaceText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text("Open", color = SpaceCyan, style = MaterialTheme.typography.labelMedium)
                 }
+                DashboardLink("Code workspace", "Write and execute approved code in an isolated runner", "›", onOpenCode)
                 DashboardLink("Tasks", "Review plans and approve individual steps", "›", onOpenTasks)
                 DashboardLink("AI models", "Local model, cloud routing and device fit", "›", onOpenModels)
                 DashboardLink("Activity", "Task history and security audit events", "›", onOpenActivity)
