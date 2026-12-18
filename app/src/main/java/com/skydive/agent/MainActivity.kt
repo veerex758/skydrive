@@ -243,7 +243,9 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 Modifier.padding(padding),
                 state.tasks,
                 emergencyStopActive = state.emergencyStopActive,
-                onCancelLocalStep = viewModel::cancelLocalBackgroundStep
+                onCancelLocalStep = viewModel::cancelLocalBackgroundStep,
+                onExportAppDataBackup = viewModel::exportAppDataBackup,
+                onRestoreAppDataBackup = viewModel::restoreAppDataBackup
             )
             Destination.ACTIVITY -> ActivityScreen(
                 Modifier.padding(padding),
@@ -278,6 +280,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onClearHistory = viewModel::clearHistory,
                 onCreateAccount = viewModel::createSupabaseAccount,
                 onSignInAccount = viewModel::signInSupabaseAccount,
+                onPasswordRecovery = viewModel::requestSupabasePasswordRecovery,
                 onSignOutAccount = viewModel::signOutSupabaseAccount,
                 onRefreshDevices = viewModel::refreshSupabaseDevices,
                 onRevokeDevice = viewModel::revokeSupabaseDevice,
@@ -1248,6 +1251,7 @@ private fun SettingsScreen(
     onClearHistory: () -> Unit,
     onCreateAccount: (String, String) -> Unit,
     onSignInAccount: (String, String) -> Unit,
+    onPasswordRecovery: (String) -> Unit,
     onSignOutAccount: () -> Unit,
     onRefreshDevices: () -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -1530,6 +1534,13 @@ private fun SettingsScreen(
                                 accountEmail.isNotBlank() && accountPassword.length >= 8,
                             modifier = Modifier.weight(1f)
                         ) { Text("Sign in") }
+                    }
+                    TextButton(
+                        onClick = { onPasswordRecovery(accountEmail.trim()) },
+                        enabled = state.accountConfigured && !state.accountBusy && accountEmail.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Forgot password? Send recovery email")
                     }
                     Text(
                         state.accountStatus,

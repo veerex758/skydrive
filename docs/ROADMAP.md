@@ -13,6 +13,8 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Local-first routing policy: Automatic, Local only and Cloud only
 - [x] Deterministic lightweight fallback for five unambiguous requests when the full local model is unavailable
 - [x] Cloud opt-in setting and encrypted access-token storage
+- [x] Password-recovery email request through Supabase Auth with validated address and non-enumerating success message
+- [ ] Confirm Supabase recovery Site URL/redirect allowlist and implement/test the native-app recovery callback before claiming full reset completion
 - [x] Optional HTTPS cloud gateway with server-side provider key, signed beta token validation and fail-closed per-device rate limiting
 - [x] Confirm the six expected encrypted Vercel environment-variable entries exist (secret values were not decrypted)
 - [x] Existing Production plan/auth endpoint routing responds with expected method/auth/input-validation status codes (route reachability only, not successful provider inference)
@@ -75,6 +77,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Add relevant memory excerpts to local-model prompts as explicitly untrusted data.
 - [x] Add a separate user-managed encrypted memory collection for preferences, projects, facts and instructions.
 - [x] Add create/edit/delete controls and synchronize memory as client-encrypted Supabase preference records with conflict/deletion tombstones.
+- [x] Add a passphrase-encrypted application-data backup for tasks, private notes and saved memories; restore uses new IDs, encrypted local storage and sync-dirty metadata, and resets in-flight approvals.
 - [x] Keep local memory out of cloud planning requests; cloud receives only the current user task request.
 - [x] Add private-note editing and deletion with encrypted persistence, audit events and sync tombstones.
 - [x] Reconcile every interrupted task on app restart: unattempted approvals return to review; attempted operations become UNKNOWN and require outcome verification.

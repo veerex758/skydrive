@@ -37,9 +37,9 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 | Stage | One-go test evidence |
 |---|---|
 | 01 Foundation | Clean checkout, reproducible CI, branch/environment separation and contract checks. |
-| 02 Authentication/device identity | Signup/sign-in, one-time pairing, token refresh rotation, session revocation and second-device isolation. |
+| 02 Authentication/device identity | Signup/sign-in, password-recovery email request, one-time pairing, token refresh rotation, session revocation and second-device isolation; native recovery-link callback still needs project redirect setup and device acceptance. |
 | 03 Security/permissions | Per-step approval, stale-approval rejection, permission denial, expiry, emergency stop and audit trail. |
-| 04 Local data | Offline task/note access, encrypted Room storage, sync conflict, deletion tombstone and full Room/key backup/restore. File-only encrypted backup is implemented separately; account/task-data restore remains open. |
+| 04 Local data | Offline task/note/memory access, encrypted Room storage, sync conflict, deletion tombstone, separate passphrase-encrypted file backup and task/note/memory backup. Account/device key recovery and audit-history export remain excluded. |
 | 05 Unified agent runtime | Local/cloud routing, one planning entry point, strict proposal validation and no unverified success claims. |
 | 06 Model orchestration | Local-first route, explicit cloud-consent route, provider errors, rate limit and no silent provider fallback. |
 | 07 Memory/context | Search, edit and delete notes; relevant local context improves local planning; cloud request excludes private memory. |

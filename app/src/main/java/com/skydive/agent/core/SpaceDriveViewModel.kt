@@ -1078,6 +1078,30 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    suspend fun exportAppDataBackup(
+        destination: Uri,
+        passphrase: String
+    ): AppDataBackupResult = withContext(Dispatchers.IO) {
+        AppDataBackupStore.exportEncrypted(
+            getApplication<Application>(),
+            destination,
+            repository,
+            passphrase
+        )
+    }
+
+    suspend fun restoreAppDataBackup(
+        source: Uri,
+        passphrase: String
+    ): AppDataBackupResult = withContext(Dispatchers.IO) {
+        AppDataBackupStore.restoreEncrypted(
+            getApplication<Application>(),
+            source,
+            repository,
+            passphrase
+        )
+    }
+
     fun pauseTask(taskId: String) {
         if (blockIfStopped()) return
         viewModelScope.launch {
@@ -1255,6 +1279,48 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                         it.copy(
                             accountBusy = false,
                             accountStatus = failure.message ?: "SpaceDrive account creation failed."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun requestSupabasePasswordRecovery(email: String) {
+        if (_uiState.value.accountBusy) return
+        if (!supabaseAuthClient.isConfigured) {
+            _uiState.update {
+                it.copy(accountStatus = "A dedicated SpaceDrive account project has not been configured yet.")
+            }
+            return
+        }
+        val emailValidation = SupabaseEndpointRules.validateEmail(email)
+        if (emailValidation != null) {
+            _uiState.update { it.copy(accountStatus = emailValidation) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    accountBusy = true,
+                    accountStatus = "Requesting a password recovery email…"
+                )
+            }
+            supabaseAuthClient.requestPasswordRecovery(email).fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            accountEmail = email.trim(),
+                            accountStatus = "If an account exists for this address, Supabase will send a password recovery email. Follow the link using the recovery destination configured for this project, then sign in here with your new password."
+                        )
+                    }
+                },
+                onFailure = { failure ->
+                    _uiState.update {
+                        it.copy(
+                            accountBusy = false,
+                            accountStatus = failure.message ?: "The password recovery request could not be sent."
                         )
                     }
                 }

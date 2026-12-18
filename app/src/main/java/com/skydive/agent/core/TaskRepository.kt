@@ -391,6 +391,142 @@ class TaskRepository(
     suspend fun syncMetadataFor(entityType: String, entityId: String): SyncMetadataEntity? =
         syncMetadataDao.find(syncEntityKey(entityType, entityId))
 
+    suspend fun createAppDataBackupSnapshot(): AppDataBackupSnapshot =
+        database.withTransaction {
+            val tasks = taskDao.findAllForSync().map { entity ->
+                val task = entity.toDomain()
+                PortableTaskRecord(
+                    request = task.request,
+                    encodedPlan = PlanParser.encode(task.plan),
+                    state = task.state.name,
+                    createdAt = task.createdAt,
+                    updatedAt = task.updatedAt
+                )
+            }
+            val notes = noteDao.findAllForSync().map { entity ->
+                PortableNoteRecord(
+                    text = vault.decrypt(entity.encryptedText),
+                    createdAt = entity.createdAt
+                )
+            }
+            val memories = memoryDao.findAllForBackup().map { entity ->
+                val memory = entity.toDomainMemory()
+                PortableMemoryRecord(
+                    category = memory.category.name,
+                    title = memory.title,
+                    content = memory.content,
+                    createdAt = memory.createdAt,
+                    updatedAt = memory.updatedAt
+                )
+            }
+            AppDataBackupSnapshot(
+                exportedAt = System.currentTimeMillis(),
+                tasks = tasks,
+                notes = notes,
+                memories = memories
+            )
+        }
+
+    suspend fun restoreAppDataBackupSnapshot(
+        snapshot: AppDataBackupSnapshot
+    ): RestoredAppDataCounts = database.withTransaction {
+        // Validate again at the persistence boundary. The ZIP/crypto layer is not trusted to
+        // provide a semantically valid record set.
+        AppDataBackupCodec.validateSnapshot(snapshot)
+        val now = System.currentTimeMillis()
+        var restoredTasks = 0
+        var restoredNotes = 0
+        var restoredMemories = 0
+        val recoveryReason =
+            "Restored from a backup. Review this task and its approved steps before continuing."
+
+        snapshot.tasks.forEach { backup ->
+            val originalPlan = PlanParser.decode(backup.encodedPlan)
+            val originalState = TaskState.valueOf(backup.state)
+            val recovered = TaskRecoveryPolicy.recover(
+                originalState,
+                originalPlan,
+                recoveryReason
+            )
+            val safePlan = recovered?.plan ?: originalPlan.copy(
+                steps = originalPlan.steps.map { step ->
+                    when (step.status) {
+                        StepStatus.APPROVED -> step.copy(
+                            status = StepStatus.AWAITING_APPROVAL,
+                            resultMessage = recoveryReason
+                        )
+                        StepStatus.ATTEMPTED -> step.copy(
+                            status = StepStatus.UNKNOWN,
+                            resultMessage = recoveryReason
+                        )
+                        else -> step
+                    }
+                }
+            )
+            val safeState = recovered?.state ?: when {
+                safePlan.steps.any { it.status == StepStatus.UNKNOWN } -> TaskState.UNCERTAIN
+                safePlan.steps.any { it.status == StepStatus.APPROVED } -> TaskState.NEEDS_REVIEW
+                else -> originalState
+            }
+            val taskId = UUID.randomUUID().toString()
+            taskDao.upsert(
+                TaskEntity(
+                    id = taskId,
+                    encryptedRequest = vault.encrypt(backup.request),
+                    encryptedPlan = vault.encrypt(PlanParser.encode(safePlan)),
+                    state = safeState.name,
+                    planRevision = 1,
+                    approvedRevision = null,
+                    approvedPlanHash = null,
+                    createdAt = backup.createdAt,
+                    updatedAt = maxOf(now, backup.updatedAt + 1L)
+                )
+            )
+            markSyncDirty("task", taskId)
+            restoredTasks++
+        }
+
+        snapshot.notes.forEach { backup ->
+            val noteId = UUID.randomUUID().toString()
+            noteDao.insert(
+                NoteEntity(
+                    id = noteId,
+                    encryptedText = vault.encrypt(backup.text),
+                    createdAt = backup.createdAt
+                )
+            )
+            markSyncDirty("note", noteId)
+            restoredNotes++
+        }
+
+        snapshot.memories.forEach { backup ->
+            val category = MemoryCategory.valueOf(backup.category)
+            validateMemory(backup.title, backup.content)
+            val memoryId = UUID.randomUUID().toString()
+            memoryDao.upsert(
+                AgentMemoryEntity(
+                    id = memoryId,
+                    category = category.name,
+                    encryptedTitle = vault.encrypt(backup.title),
+                    encryptedContent = vault.encrypt(backup.content),
+                    createdAt = backup.createdAt,
+                    updatedAt = maxOf(now, backup.updatedAt + 1L)
+                )
+            )
+            markSyncDirty("preference", memoryId)
+            restoredMemories++
+        }
+
+        auditDao.insert(
+            auditEvent(
+                eventType = "APP_DATA_BACKUP_RESTORED",
+                taskId = null,
+                details = "tasks=$restoredTasks;notes=$restoredNotes;memories=$restoredMemories;pendingApprovalsReset=true"
+            )
+        )
+        RestoredAppDataCounts(restoredTasks, restoredNotes, restoredMemories)
+    }
+
     suspend fun recordCodeRunAudit(eventType: String, details: String) {
         require(eventType in setOf(
             "CODE_RUN_REQUESTED",

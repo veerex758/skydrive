@@ -110,6 +110,13 @@ internal object SupabaseEndpointRules {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
+    fun validateEmail(value: String): String? = when {
+        value.trim().length > 254 -> "The email address is too long."
+        !value.trim().matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) ->
+            "Enter a valid email address."
+        else -> null
+    }
+
     fun validatePublicAnonKey(value: String) {
         require(value.isNotBlank()) { "The Supabase public anon/publishable key is missing." }
         require(!value.startsWith("sb_secret_", ignoreCase = true)) {
@@ -185,6 +192,21 @@ class SupabaseAuthClient(
             path = "/auth/v1/token?grant_type=refresh_token",
             body = JSONObject().put("refresh_token", session.refreshToken)
         ).mapCatching { parseSession(it, session) }
+    }
+
+    suspend fun requestPasswordRecovery(email: String): Result<Unit> {
+        val validEmail = SupabaseEndpointRules.validateEmail(email)
+        if (validEmail != null) return Result.failure(IllegalArgumentException(validEmail))
+        if (!isConfigured) {
+            return Result.failure(
+                IllegalStateException("SpaceDrive account services are not configured yet.")
+            )
+        }
+        return request(
+            method = "POST",
+            path = "/auth/v1/recover",
+            body = JSONObject().put("email", email.trim())
+        ).map { Unit }
     }
 
     suspend fun signOut(session: SupabaseAccountSession): Result<Unit> =
@@ -514,13 +536,15 @@ class SupabaseAuthClient(
         createdAt = row.optString("created_at").takeIf { it.isNotBlank() && it != "null" }
     )
 
-    private fun validateCredentials(email: String, password: String): String? = when {
-        !isConfigured -> "SpaceDrive account services are not configured yet."
-        !email.trim().matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) ->
-            "Enter a valid email address."
-        password.length < 8 -> "Use a password with at least 8 characters."
-        password.length > 128 -> "The password is too long."
-        else -> null
+    private fun validateCredentials(email: String, password: String): String? {
+        val emailError = SupabaseEndpointRules.validateEmail(email)
+        return when {
+            !isConfigured -> "SpaceDrive account services are not configured yet."
+            emailError != null -> emailError
+            password.length < 8 -> "Use a password with at least 8 characters."
+            password.length > 128 -> "The password is too long."
+            else -> null
+        }
     }
 
     private suspend fun request(

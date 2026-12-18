@@ -102,7 +102,7 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [x] Create/edit TXT, Markdown and CSV documents with a strict 1 MB UTF-8 limit and atomic replacement where supported.
 - [x] Move private files between the app-managed media, operations and imported buckets without overwriting a destination file.
 - [x] Passphrase-encrypted backup/restore for managed media, diagnostics and imported files, with AES-256-GCM authentication, 600,000-iteration PBKDF2-HMAC-SHA256, path traversal protection, 200-file/50-MB-per-file/250-MB-total limits and collision-safe restore.
-- [ ] Full application-data backup/restore for Room tasks, notes, saved memories and recovery envelopes; sensitive-folder controls and encryption-at-rest for imported media also remain open.
+- [ ] CI verification of the new encrypted application-data backup/restore for Room tasks, private notes and saved memories. Account sessions, device keys, sync-key recovery envelopes, audit history and installed models are intentionally excluded; sensitive-folder controls and encryption-at-rest for imported media remain open.
 - [ ] Physical acceptance on the Infinix X6525D: camera/microphone prompts, offline speech pack, media capture/playback, large-file rejection, SAF export, text edit/search/move, WorkManager recovery and process-death handling.
 - [ ] The complete durable agent task runner, coding sandbox, browser automation, OAuth integration ecosystem and release readiness remain open.
 
@@ -111,3 +111,14 @@ A task is complete only when code, tests and appropriate evidence exist.
 
 
 Automated policy tests cover that a paused parent state blocks the worker, that resuming returns to APPROVED only with the same valid approval revision, and that stale/attempted steps remain blocked. Room transaction race tests and Android WorkManager instrumentation are still required before accepting pause/resume on a physical device.
+
+
+## Application-data backup implementation under verification
+
+A versioned, passphrase-encrypted application-data export/restore has been added for task history, private notes and user-managed memories. Restore uses new local IDs, re-encrypts imported private content with the current Android Keystore vault, resets approval receipts, returns pending approvals to review and marks imported records for sync. The import payload is bounded and validates saved plans against the supported capability allowlist. Decryption is held in wipeable memory rather than written as plaintext to cache.
+
+The feature is implemented in this branch but is not accepted until the new Room/Keystore instrumentation test, Android lint, debug/release builds and the One-Go CI gates pass. It does not back up account sessions, device enrollment keys, sync-key recovery envelopes, audit history, installed models or media files; media/imported files remain in the separate encrypted file archive.
+
+## Account password recovery
+
+The signed-out Account screen offers a password-recovery email request. The client calls Supabase Auth over HTTPS at its recovery endpoint, validates the email address and uses a generic success response that does not disclose whether the address is registered. Password values are not stored or logged by this flow. The reset link uses the Supabase project configured Site URL and redirect allowlist; a native-app callback for setting the new password is not yet implemented or verified. Configure that redirect in the non-production project and test the complete email round trip before accepting this capability end to end.

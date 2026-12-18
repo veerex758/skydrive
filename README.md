@@ -20,6 +20,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Automatic routing policy: local model first; cloud fallback only after explicit user opt-in and only when configured
 - Local only, Automatic and Cloud only routing preferences persisted in encrypted settings
 - Optional Vercel cloud planning gateway with one-time device pairing, short-lived access JWTs, rotating refresh sessions, remote revocation, server-side provider credentials and per-session rate limiting
+- Supabase password-recovery email requests from the signed-out Account screen; reset-link completion follows the project-configured redirect and is not yet claimed as a native app callback
 - Device access and rotating refresh credentials encrypted at rest with Android Keystore; provider API credentials and JWT signing secrets are never packaged in the Android APK
 - Strict on-device PlanParser validation remains mandatory for both local and cloud model output
 - Per-step approval UI showing operation-specific details and plan revision hash binding
@@ -32,6 +33,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - Multi-step plans may declare dependencies on earlier steps; SpaceDrive validates the dependency graph, blocks approval until prerequisites are verified, and requires explicit user confirmation after an external-app handoff
 - On-device memory search ranks the latest 100 local tasks and 100 private notes; relevant excerpts are passed only to local inference, never to cloud planning
 - User-managed private memory supports Preference, Project, Fact and Instruction categories, create/edit/delete, encrypted Room storage, and end-to-end encrypted sync as the Supabase preference entity type
+- Passphrase-encrypted application-data backup includes tasks, private notes and saved memories; restore creates new encrypted records and clears pending approvals. Account/device credentials, audit history and media are intentionally excluded (media has its own file backup).
 - Private notes can be edited and deleted, with encrypted sync tombstones and audit events
 - Restart recovery returns approved-but-unattempted steps to review and marks attempted steps uncertain, invalidating prior approval hashes
 - Queued approved local-note background work can be paused and resumed with the same approval hash; work that has started or handed off is never represented as safely paused

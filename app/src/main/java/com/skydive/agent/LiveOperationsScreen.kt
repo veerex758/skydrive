@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.skydive.agent.core.TaskRecord
+import com.skydive.agent.core.AppDataBackupResult
+import android.net.Uri
 import com.skydive.agent.operations.BackgroundOperations
 import com.skydive.agent.operations.DeviceDiagnosticsWorker
 
@@ -36,7 +38,9 @@ fun LiveOperationsScreen(
     modifier: Modifier,
     tasks: List<TaskRecord>,
     emergencyStopActive: Boolean = false,
-    onCancelLocalStep: (String, String) -> Unit = { _, _ -> }
+    onCancelLocalStep: (String, String) -> Unit = { _, _ -> },
+    onExportAppDataBackup: suspend (Uri, String) -> AppDataBackupResult,
+    onRestoreAppDataBackup: suspend (Uri, String) -> AppDataBackupResult
 ) {
     val context = LocalContext.current
     val workManager = remember(context) { WorkManager.getInstance(context) }
@@ -231,7 +235,10 @@ fun LiveOperationsScreen(
         Text("Camera and media", style = MaterialTheme.typography.titleMedium)
         MediaCapturePanel(emergencyStopActive = emergencyStopActive)
         Text("Private files", style = MaterialTheme.typography.titleMedium)
-        PrivateFilesPanel()
+        PrivateFilesPanel(
+            onExportAppDataBackup = onExportAppDataBackup,
+            onRestoreAppDataBackup = onRestoreAppDataBackup
+        )
         Spacer(Modifier.height(8.dp))
     }
 }

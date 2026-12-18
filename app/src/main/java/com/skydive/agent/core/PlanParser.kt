@@ -367,6 +367,101 @@ object PlanParser {
         return TaskPlan(root.getString("summary"), steps, limitations)
     }
 
+    /**
+     * Re-validates a persisted plan before importing it from a portable backup.
+     * Calendar events are checked structurally without rejecting events whose start
+     * time has naturally passed since the original task was created.
+     */
+    fun validateBackupPlan(encoded: String): TaskPlan {
+        val root = JSONObject(encoded)
+        requireOnlyKeys(root, setOf("summary", "steps", "limitations"))
+        require(root.has("summary") && root.has("steps") && root.has("limitations")) {
+            "The saved task plan is incomplete."
+        }
+
+        val rawSteps = root.getJSONArray("steps")
+        require(rawSteps.length() in 1..MAX_STEPS) {
+            "Plans must contain between 1 and 5 steps."
+        }
+        val rawLimitations = root.getJSONArray("limitations")
+        require(rawLimitations.length() <= 5) {
+            "The task plan contains too many limitations."
+        }
+        for (index in 0 until rawSteps.length()) {
+            val item = rawSteps.getJSONObject(index)
+            requireOnlyKeys(
+                item,
+                setOf("id", "capability", "target", "value", "rationale", "risk",
+                    "status", "resultMessage", "dependsOn")
+            )
+            require(
+                listOf("id", "capability", "target", "rationale", "risk", "status", "dependsOn")
+                    .all { key -> item.has(key) }
+            ) { "A task step in the backup is incomplete." }
+            if (item.has("value") && !item.isNull("value")) {
+                require(item.opt("value") is String) { "A task step value must be text." }
+            }
+            if (item.has("resultMessage") && !item.isNull("resultMessage")) {
+                require(item.opt("resultMessage") is String) {
+                    "A task step result must be text."
+                }
+            }
+            val dependencies = item.getJSONArray("dependsOn")
+            require(dependencies.length() <= index) {
+                "A step can depend only on earlier steps in the plan."
+            }
+        }
+        for (index in 0 until rawLimitations.length()) {
+            require(rawLimitations.get(index) is String) {
+                "A task limitation must be text."
+            }
+        }
+
+        val plan = decode(encoded)
+        require(plan.summary.isNotBlank() && plan.summary.length <= 240)
+        require(plan.limitations.all { it.isNotBlank() && it.length <= 200 }) {
+            "A task limitation is outside the supported bounds."
+        }
+        plan.steps.forEach { step ->
+            val validated = if (step.capability == CapabilityId.CREATE_CALENDAR_EVENT) {
+                validateArchivedCalendarEvent(step.value)
+            } else {
+                validateOperation(step.capability, step.value)
+            }
+            require(step.value == validated.value && step.risk == validated.risk) {
+                "A task step contains an unsupported or non-canonical action payload."
+            }
+        }
+        return plan
+    }
+
+    private fun validateArchivedCalendarEvent(value: String?): ValidatedOperation {
+        val payload = parsePayload(value, "The calendar event request is invalid.")
+        requireOnlyKeys(
+            payload,
+            setOf("title", "start_at_ms", "end_at_ms", "location", "description")
+        )
+        val title = requiredString(payload, "title", 120)
+        val startAt = requiredLong(payload, "start_at_ms")
+        val endAt = requiredLong(payload, "end_at_ms")
+        require(startAt > 0L && endAt > startAt) {
+            "The archived calendar event time range is invalid."
+        }
+        require(endAt - startAt <= 24L * 60L * 60L * 1000L) {
+            "Calendar event duration cannot exceed 24 hours."
+        }
+        val location = optionalString(payload, "location", 200)
+        val description = optionalString(payload, "description", 1_000)
+        val canonical = JSONObject()
+            .put("title", title)
+            .put("start_at_ms", startAt)
+            .put("end_at_ms", endAt)
+            .put("location", location)
+            .put("description", description)
+            .toString()
+        return ValidatedOperation("Create a calendar event draft", canonical, RiskLevel.MEDIUM)
+    }
+
     fun approvalHash(plan: TaskPlan): String {
         val canonical = JSONObject().put("summary", plan.summary)
         val steps = JSONArray()

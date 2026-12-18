@@ -138,6 +138,53 @@ class TaskPauseResumeInstrumentedTest {
     }
 
     @Test
+    fun fullDataRestoreAddsNewRecordsAndResetsPendingApprovals() = runBlocking {
+        val created = repository.create("Back up approved note", localNotePlan())
+        repository.approveStep(created.id, "note-step")
+        repository.addLocalNote("An existing private note")
+        repository.addMemory(
+            title = "Backup preference",
+            category = MemoryCategory.PREFERENCE,
+            content = "Use the local model when possible."
+        )
+
+        val snapshot = repository.createAppDataBackupSnapshot()
+        val encoded = AppDataBackupCodec.encode(snapshot)
+        val decoded = AppDataBackupCodec.decode(encoded)
+        val originalTaskIds = database.taskDao().findAllForSync().map { it.id }.toSet()
+
+        val counts = repository.restoreAppDataBackupSnapshot(decoded)
+
+        assertEquals(1, counts.taskCount)
+        assertEquals(1, counts.noteCount)
+        assertEquals(1, counts.memoryCount)
+        assertEquals(2, database.taskDao().findAllForSync().size)
+        assertEquals(2, database.noteDao().findAllForSync().size)
+        assertEquals(2, database.agentMemoryDao().findAllForBackup().size)
+
+        val importedTaskId = database.taskDao().findAllForSync()
+            .map { it.id }
+            .single { it !in originalTaskIds }
+        val restoredTask = repository.get(importedTaskId)!!
+        assertEquals(TaskState.NEEDS_REVIEW, restoredTask.state)
+        assertNull(restoredTask.approvedRevision)
+        assertNull(restoredTask.approvedPlanHash)
+        assertEquals(StepStatus.AWAITING_APPROVAL, restoredTask.plan.steps.single().status)
+
+        val allNotes = database.noteDao().findAllForSync()
+            .map { vault.decrypt(it.encryptedText) }
+        assertEquals(2, allNotes.count { it == "An existing private note" })
+        assertFalse(allNotes.contains("Remember the encrypted note"))
+        val allMemoryTitles = database.agentMemoryDao().findAllForBackup()
+            .map { vault.decrypt(it.encryptedTitle) }
+        assertEquals(2, allMemoryTitles.count { it == "Backup preference" })
+        assertTrue(database.agentMemoryDao().findAllForBackup().any {
+            vault.decrypt(it.encryptedTitle) == "Backup preference" &&
+                vault.decrypt(it.encryptedContent) == "Use the local model when possible."
+        })
+    }
+
+    @Test
     fun aTaskWithAnExternalHandoffCannotEnterThePauseState() = runBlocking {
         val plan = TaskPlan(
             summary = "Prepare a handoff",

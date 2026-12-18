@@ -31,6 +31,8 @@ import com.skydive.agent.files.PrivateFileEntry
 import com.skydive.agent.files.PrivateFileStore
 import com.skydive.agent.files.PrivateBackupStore
 import com.skydive.agent.files.PrivateTextDocumentPolicy
+import com.skydive.agent.core.AppDataBackupResult
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,7 +40,10 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun PrivateFilesPanel() {
+fun PrivateFilesPanel(
+    onExportAppDataBackup: suspend (Uri, String) -> AppDataBackupResult,
+    onRestoreAppDataBackup: suspend (Uri, String) -> AppDataBackupResult
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf(emptyList<PrivateFileEntry>()) }
@@ -143,6 +148,63 @@ fun PrivateFilesPanel() {
         }
     }
 
+    val appDataBackupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val passphrase = backupPassphrase
+        backupPassphrase = ""
+        backupPassphraseConfirmation = ""
+        if (uri != null) {
+            scope.launch {
+                backupBusy = true
+                status = "Creating encrypted application-data backup…"
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        onExportAppDataBackup(uri, passphrase)
+                    }
+                }.onSuccess { result ->
+                    status = "App data backup exported: " + result.taskCount + " tasks · " +
+                        result.noteCount + " notes · " + result.memoryCount + " memories."
+                }.onFailure { failure ->
+                    status = failure.message ?: "The application-data backup could not be created."
+                }
+                backupBusy = false
+            }
+        } else {
+            status = "Application-data backup export cancelled."
+            backupBusy = false
+        }
+    }
+
+    val appDataBackupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val passphrase = backupPassphrase
+        backupPassphrase = ""
+        backupPassphraseConfirmation = ""
+        if (uri != null) {
+            scope.launch {
+                backupBusy = true
+                status = "Authenticating and restoring application data…"
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        onRestoreAppDataBackup(uri, passphrase)
+                    }
+                }.onSuccess { result ->
+                    status = "App data restored as new records: " + result.taskCount + " tasks · " +
+                        result.noteCount + " notes · " + result.memoryCount +
+                        " memories. Pending approvals were reset for review."
+                }.onFailure { failure ->
+                    status = failure.message ?: "The application-data backup could not be restored."
+                }
+                backupBusy = false
+            }
+        } else {
+            status = "Application-data backup restore cancelled."
+            backupBusy = false
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -243,6 +305,45 @@ fun PrivateFilesPanel() {
                 }
                 if (backupBusy) {
                     androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Encrypted application-data backup", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Includes task history, private notes and saved memories. Restore adds them as new local records and resets any pending approvals for review. Login sessions, device keys, audit history, installed models and media files are excluded. Uses the password above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            backupBusy = true
+                            appDataBackupExportLauncher.launch("spacedrive-app-data-backup.sdpbackup")
+                        },
+                        enabled = !backupBusy &&
+                            backupPassphrase.length >= 12 &&
+                            backupPassphrase == backupPassphraseConfirmation,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Back up app data") }
+                    OutlinedButton(
+                        onClick = {
+                            backupBusy = true
+                            appDataBackupImportLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        },
+                        enabled = !backupBusy &&
+                            backupPassphrase.length >= 12 &&
+                            backupPassphrase == backupPassphraseConfirmation,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Restore app data") }
                 }
             }
         }

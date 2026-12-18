@@ -63,4 +63,14 @@ class SupabaseEndpointRulesTest {
         SupabaseEndpointRules.validatePublicAnonKey("sb_publishable_example")
         assertTrue(SupabaseEndpointRules.sha256("device").matches(Regex("^[0-9a-f]{64}$")))
     }
+    @Test
+    fun validatesPasswordRecoveryEmailWithoutAcceptingMalformedAddresses() {
+        assertEquals(null, SupabaseEndpointRules.validateEmail("person@example.com"))
+        assertEquals("Enter a valid email address.", SupabaseEndpointRules.validateEmail("bad-email"))
+        assertEquals(
+            "The email address is too long.",
+            SupabaseEndpointRules.validateEmail("a".repeat(250) + "@ex.com")
+        )
+    }
+
 }

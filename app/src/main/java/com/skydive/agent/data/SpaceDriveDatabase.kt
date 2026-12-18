@@ -175,6 +175,9 @@ interface AgentMemoryDao {
     @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC LIMIT 100")
     suspend fun findRecentForMemory(): List<AgentMemoryEntity>
 
+    @Query("SELECT * FROM agent_memories ORDER BY updatedAt DESC")
+    suspend fun findAllForBackup(): List<AgentMemoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(memory: AgentMemoryEntity)
 
