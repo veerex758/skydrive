@@ -85,7 +85,11 @@ data class SpaceDriveUiState(
     val benchmarkReport: String? = null,
     val safetyReady: Boolean = false,
     val emergencyStopActive: Boolean = false,
-    val safetyStatus: String = "Verifying the saved safety state before enabling operations."
+    val safetyStatus: String = "Verifying the saved safety state before enabling operations.",
+    val codeRunBusy: Boolean = false,
+    val codeRunStatus: String = "No coding run has been started.",
+    val codeRunResult: CloudCodeRunResult? = null,
+    val codeRunError: String? = null
 )
 
 class SpaceDriveViewModel(application: Application) : AndroidViewModel(application) {
@@ -125,6 +129,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     private var planningJob: Job? = null
     private var downloadMonitor: Job? = null
     private var modelOperationJob: Job? = null
+    private var codeRunJob: Job? = null
     private val activeStepExecutions = ConcurrentHashMap.newKeySet<String>()
     private val activeExecutionJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var emergencyStopLatched = false
@@ -673,6 +678,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         planningJob?.cancel(CancellationException("Emergency stop activated."))
+        codeRunJob?.cancel(CancellationException("Emergency stop activated."))
+        cloudPlanner.cancelActiveCodeRun()
         activeModelOperation?.cancel(CancellationException("Emergency stop activated."))
         localModel.cancelCurrentGeneration()
         activeExecutionJobs.values.toList().forEach {
@@ -916,6 +923,117 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
         activeExecutionJobs[executionKey] = job
         job.start()
+    }
+
+    fun runApprovedCode(
+        language: CodeRunLanguage,
+        files: List<CodeWorkspaceFile>,
+        explicitlyApproved: Boolean
+    ) {
+        if (blockIfStopped() || _uiState.value.codeRunBusy) return
+        if (!explicitlyApproved) {
+            _uiState.update { it.copy(codeRunError = "Review the upload and explicitly approve this run before continuing.") }
+            return
+        }
+        if (!_uiState.value.cloudConfigured || !_uiState.value.cloudTokenSaved) {
+            _uiState.update {
+                it.copy(
+                    codeRunError = "Connect this phone to SpaceDrive cloud services in Settings before using the remote coding sandbox."
+                )
+            }
+            return
+        }
+        val entrypoint = language.entrypoint
+        val totalBytes = files.sumOf { it.content.toByteArray(Charsets.UTF_8).size }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                repository.recordCodeRunAudit(
+                    "CODE_RUN_REQUESTED",
+                    "language=${language.apiValue};files=${files.size};bytes=$totalBytes"
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    codeRunBusy = true,
+                    codeRunStatus = "Uploading the approved workspace to an isolated, network-disabled sandbox…",
+                    codeRunResult = null,
+                    codeRunError = null
+                )
+            }
+            codeRunJob = coroutineContext[Job]
+            try {
+                val result = cloudPlanner.runApprovedCode(language, entrypoint, files)
+                result.fold(
+                    onSuccess = { output ->
+                        withContext(Dispatchers.IO) {
+                            repository.recordCodeRunAudit(
+                                if (output.exitCode == 0) "CODE_RUN_COMPLETED" else "CODE_RUN_FAILED",
+                                "runId=${output.runId};language=${language.apiValue};exitCode=${output.exitCode};durationMs=${output.durationMs};truncated=${output.outputTruncated}"
+                            )
+                        }
+                        _uiState.update {
+                            it.copy(
+                                codeRunBusy = false,
+                                codeRunStatus = if (output.exitCode == 0) {
+                                    "Run completed in ${output.durationMs} ms."
+                                } else {
+                                    "The program exited with code ${output.exitCode}."
+                                },
+                                codeRunResult = output,
+                                codeRunError = null
+                            )
+                        }
+                    },
+                    onFailure = { failure ->
+                        withContext(Dispatchers.IO) {
+                            repository.recordCodeRunAudit(
+                                "CODE_RUN_FAILED",
+                                "language=${language.apiValue};files=${files.size};reason=${failure.javaClass.simpleName.take(80)}"
+                            )
+                        }
+                        _uiState.update {
+                            it.copy(
+                                codeRunBusy = false,
+                                codeRunStatus = "No successful run was verified.",
+                                codeRunResult = null,
+                                codeRunError = failure.message ?: "The isolated coding run failed."
+                            )
+                        }
+                    }
+                )
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching {
+                        repository.recordCodeRunAudit(
+                            "CODE_RUN_CANCELLED",
+                            "language=${language.apiValue};files=${files.size}"
+                        )
+                    }
+                }
+                throw cancelled
+            } finally {
+                codeRunJob = null
+                _uiState.update { it.copy(codeRunBusy = false) }
+            }
+        }
+    }
+
+    fun cancelCodeRun() {
+        if (!_uiState.value.codeRunBusy) return
+        cloudPlanner.cancelActiveCodeRun()
+        codeRunJob?.cancel(CancellationException("User cancelled the code run."))
+        _uiState.update {
+            it.copy(
+                codeRunStatus = "Cancellation requested. The remote sandbox is being stopped.",
+                codeRunBusy = false
+            )
+        }
+    }
+
+    fun clearCodeRunResult() {
+        _uiState.update {
+            it.copy(codeRunResult = null, codeRunError = null, codeRunStatus = "Ready for a new approved run.")
+        }
     }
 
     fun cancelLocalBackgroundStep(taskId: String, stepId: String) {
@@ -1942,6 +2060,8 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
 
     override fun onCleared() {
         planningJob?.cancel()
+        codeRunJob?.cancel()
+        cloudPlanner.cancelActiveCodeRun()
         localModel.close()
         super.onCleared()
     }

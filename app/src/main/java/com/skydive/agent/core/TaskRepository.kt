@@ -297,6 +297,25 @@ class TaskRepository(
     suspend fun syncMetadataFor(entityType: String, entityId: String): SyncMetadataEntity? =
         syncMetadataDao.find(syncEntityKey(entityType, entityId))
 
+    suspend fun recordCodeRunAudit(eventType: String, details: String) {
+        require(eventType in setOf(
+            "CODE_RUN_REQUESTED",
+            "CODE_RUN_COMPLETED",
+            "CODE_RUN_FAILED",
+            "CODE_RUN_CANCELLED"
+        )) { "Unsupported coding audit event." }
+        require(details.length <= 512) { "Coding audit details exceed the allowed limit." }
+        database.withTransaction {
+            auditDao.insert(
+                auditEvent(
+                    eventType = eventType,
+                    taskId = null,
+                    details = details
+                )
+            )
+        }
+    }
+
     private fun auditEvent(
         eventType: String,
         taskId: String?,
