@@ -104,6 +104,48 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /api/v1/coding/run:
+    post:
+      operationId: runApprovedCode
+      summary: Run explicitly approved JavaScript or Python in an isolated microVM
+      description: Requires a device session with coding:run scope and explicit approval. Each run is bounded and destroyed after execution.
+      security:
+        - DeviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [schema, approved, language, entrypoint, files]
+              properties:
+                schema: { type: string, const: spacedrive.code-run.v1 }
+                approved: { type: boolean, const: true }
+                language: { type: string, enum: [javascript, python] }
+                entrypoint: { type: string, maxLength: 120 }
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [path, content]
+                    properties:
+                      path: { type: string, maxLength: 120 }
+                      content: { type: string, maxLength: 16384 }
+      responses:
+        "200":
+          description: Bounded execution result from an ephemeral isolated workspace.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: This device already has an active coding run.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/plan:
     post:
       operationId: createTaskPlan

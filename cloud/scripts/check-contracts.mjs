@@ -45,6 +45,7 @@ const routePaths = [
   ["/api/v1/auth/refresh:", "cloud/api/v1/auth/refresh.ts"],
   ["/api/v1/auth/revoke:", "cloud/api/v1/auth/revoke.ts"],
   ["/api/v1/plan:", "cloud/api/v1/plan.ts"],
+  ["/api/v1/coding/run:", "cloud/api/v1/coding/run.ts"],
 ];
 for (const [specPath, sourcePath] of routePaths) {
   const normalizedPath = specPath.slice(0, -1);
@@ -55,6 +56,16 @@ if (openapi.openapi !== "3.1.0") fail("OpenAPI version must remain 3.1.0");
 
 if (planRoute.includes('requestSchema !== "spacedrive.task-plan.v1"') === false) {
   fail("plan route must enforce the declared request schema version");
+}
+const codingRoute = read("cloud/api/v1/coding/run.ts");
+if (!codingRoute.includes('networkPolicy: "deny-all"') || !codingRoute.includes("persistent: false")) {
+  fail("coding runner must isolate network egress and use non-persistent microVMs");
+}
+if (!codingRoute.includes('SPACEDRIVE_CODING_SANDBOX_ENABLED !== "true"')) {
+  fail("coding runner must remain disabled unless explicitly enabled");
+}
+if (!codingRoute.includes("CODE_RUN_LIMITS.maxOutputBytes")) {
+  fail("coding runner must enforce bounded command output");
 }
 if (contract.properties.steps.maxItems !== 5 || contract.properties.steps.minItems !== 1) {
   fail("shared task-plan schema must bound plan steps to 1..5");

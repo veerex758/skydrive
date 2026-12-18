@@ -3,6 +3,9 @@
   "functions": {
     "api/v1/plan.ts": {
       "maxDuration": 60
+    },
+    "api/v1/coding/run.ts": {
+      "maxDuration": 60
     }
   }
 }
