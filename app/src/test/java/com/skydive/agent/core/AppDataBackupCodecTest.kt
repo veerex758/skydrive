@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.json.JSONObject
 
 class AppDataBackupCodecTest {
     private fun snapshot() = AppDataBackupSnapshot(
@@ -120,23 +121,37 @@ class AppDataBackupCodecTest {
     @Test
     fun rejectsUnknownFieldsAndInvalidActionPayloadsInsideSavedPlans() {
         val originalPlan = snapshot().tasks.single().encodedPlan
-        val unknownPlanField = originalPlan.replace(
-            "\\\"limitations\\\":[]",
-            "\\\"limitations\\\":[],\\\"untrusted\\\":\\\"field\\\""
-        )
+
+        val unknownRootField = JSONObject(originalPlan)
+            .put("untrusted", "field")
+            .toString()
         assertThrows(IllegalArgumentException::class.java) {
             AppDataBackupCodec.encode(
-                snapshot().copy(tasks = snapshot().tasks.map { it.copy(encodedPlan = unknownPlanField) })
+                snapshot().copy(tasks = snapshot().tasks.map {
+                    it.copy(encodedPlan = unknownRootField)
+                })
             )
         }
 
-        val invalidNotePayload = originalPlan.replace(
-            "\\\"value\\\":\\\"Backup-safe note\\\"",
-            "\\\"value\\\":\\\"\\\""
-        )
+        val unknownStepField = JSONObject(originalPlan).apply {
+            getJSONArray("steps").getJSONObject(0).put("untrusted", "field")
+        }.toString()
         assertThrows(IllegalArgumentException::class.java) {
             AppDataBackupCodec.encode(
-                snapshot().copy(tasks = snapshot().tasks.map { it.copy(encodedPlan = invalidNotePayload) })
+                snapshot().copy(tasks = snapshot().tasks.map {
+                    it.copy(encodedPlan = unknownStepField)
+                })
+            )
+        }
+
+        val invalidNotePayload = JSONObject(originalPlan).apply {
+            getJSONArray("steps").getJSONObject(0).put("value", "")
+        }.toString()
+        assertThrows(IllegalArgumentException::class.java) {
+            AppDataBackupCodec.encode(
+                snapshot().copy(tasks = snapshot().tasks.map {
+                    it.copy(encodedPlan = invalidNotePayload)
+                })
             )
         }
     }
