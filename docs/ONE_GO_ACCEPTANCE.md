@@ -1,5 +1,8 @@
 # SpaceDrive one-go acceptance plan
 
+Implementation source commit: dea04581f38b6a2c89df932f3811ad68d6b3fc8e
+The implementation is awaiting the automated Android CI run for this feature-branch state; physical-device acceptance remains a separate gate.
+
 This plan is the consolidated test pass for the 20 stages in the supplied architecture blueprint. It does not authorize production deployment, live OAuth connections, notification access, AccessibilityService activation or external account changes.
 
 ## Automated CI gates
