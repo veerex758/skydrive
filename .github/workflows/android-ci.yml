@@ -60,6 +60,7 @@ jobs:
           npm run test:coding
           npm run test:browser
           npm run test:auth
+          npm run test:prompt-safety
 
       - name: Restore protected release upload key
         if: ${{ github.ref == 'refs/heads/main' }}
