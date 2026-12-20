@@ -20,7 +20,10 @@ object PlanParser {
 
     fun parse(modelText: String): TaskPlan {
         val root = JSONObject(extractJson(modelText))
-        val summary = root.optString("summary").trim()
+        requireOnlyKeys(root, setOf("summary", "steps", "limitations"))
+        val rawSummary = root.opt("summary")
+        require(rawSummary is String) { "Plan summary is invalid." }
+        val summary = rawSummary.trim()
         require(summary.isNotBlank() && summary.length <= 240) { "Plan summary is invalid." }
 
         val rawSteps = root.optJSONArray("steps")
@@ -32,17 +35,39 @@ object PlanParser {
         for (index in 0 until rawSteps.length()) {
             val raw = rawSteps.optJSONObject(index)
                 ?: throw IllegalArgumentException("Plan step " + (index + 1) + " is not an object.")
-            val capabilityName = raw.optString("capability")
+            requireOnlyKeys(raw, setOf("capability", "target", "value", "rationale", "depends_on"))
+            require(raw.has("capability") && raw.has("target") && raw.has("value") && raw.has("rationale")) {
+                "Plan step " + (index + 1) + " is missing a required field."
+            }
+            val rawCapability = raw.opt("capability")
+            require(rawCapability is String) { "Plan step capability is invalid." }
+            val rawTarget = raw.opt("target")
+            require(rawTarget == null || rawTarget === JSONObject.NULL || rawTarget is String) {
+                "Plan step target must be text or null."
+            }
+            val rawValue = raw.opt("value")
+            require(rawValue == null || rawValue === JSONObject.NULL || rawValue is String) {
+                "Plan step value must be text or null."
+            }
+            val rawRationale = raw.opt("rationale")
+            require(rawRationale is String && rawRationale.isNotBlank() && rawRationale.length <= 240) {
+                "Plan step rationale is invalid."
+            }
+            val capabilityName = rawCapability
             val capability = try {
                 CapabilityId.valueOf(capabilityName)
             } catch (_: Exception) {
                 throw IllegalArgumentException("Unsupported capability: " + capabilityName)
             }
-            val rationale = raw.optString("rationale").trim().take(240)
-            val value = raw.optString("value").takeIf { it.isNotBlank() && it != "null" }
+            val rationale = rawRationale.trim()
+            val value = when (rawValue) {
+                null, JSONObject.NULL -> null
+                is String -> rawValue
+                else -> throw IllegalArgumentException("Plan step value must be text or null.")
+            }.takeIf { !it.isNullOrBlank() }
             val validated = validateOperation(capability, value)
             val rawDependencies = when {
-                !raw.has("depends_on") || raw.isNull("depends_on") -> JSONArray()
+                !raw.has("depends_on") -> JSONArray()
                 raw.opt("depends_on") is JSONArray -> raw.getJSONArray("depends_on")
                 else -> throw IllegalArgumentException("Step dependencies must be an array of earlier step indexes.")
             }
@@ -77,10 +102,19 @@ object PlanParser {
             )
         }
 
-        val rawLimits = root.optJSONArray("limitations") ?: JSONArray()
+        val rawLimits = when {
+            !root.has("limitations") -> JSONArray()
+            root.opt("limitations") is JSONArray -> root.getJSONArray("limitations")
+            else -> throw IllegalArgumentException("Plan limitations must be an array.")
+        }
+        require(rawLimits.length() <= 5) { "A plan may contain no more than five limitations." }
         val limitations = buildList {
-            for (i in 0 until minOf(rawLimits.length(), 5)) {
-                val item = rawLimits.optString(i).trim().take(200)
+            for (i in 0 until rawLimits.length()) {
+                val rawItem = rawLimits.opt(i)
+                require(rawItem is String && rawItem.length <= 200) {
+                    "Plan limitation " + (i + 1) + " is invalid."
+                }
+                val item = rawItem.trim()
                 if (item.isNotBlank()) add(item)
             }
         }
@@ -228,7 +262,7 @@ object PlanParser {
         val keys = payload.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            require(key in allowed) { "Unexpected argument in supported action: " + key }
+            require(key in allowed) { "Unexpected field: " + key }
         }
     }
 
