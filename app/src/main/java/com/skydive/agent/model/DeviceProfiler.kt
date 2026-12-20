@@ -84,7 +84,8 @@ object DeviceProfiler {
         val pss = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss / 1024
         val storage = File(context.filesDir.absolutePath).usableSpace
         val batteryManager = context.getSystemService(BatteryManager::class.java)
-        val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val reportedBatteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val batteryPercent = reportedBatteryPercent.takeIf { it in 0..100 } ?: -1
         val powerManager = context.getSystemService(PowerManager::class.java)
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             when (powerManager.currentThermalStatus) {
