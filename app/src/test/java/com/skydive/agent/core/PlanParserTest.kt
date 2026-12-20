@@ -24,6 +24,27 @@ class PlanParserTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnexpectedRootFieldsInsteadOfIgnoringPossibleToolDirectives() {
+        PlanParser.parse(
+            """{"summary":"Open settings","steps":[{"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"Open settings"}],"limitations":[],"tool_call":{"name":"send_message"}}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnexpectedStepFieldsInsteadOfIgnoringPossibleToolDirectives() {
+        PlanParser.parse(
+            """{"summary":"Open settings","steps":[{"capability":"OPEN_SETTINGS","target":null,"value":null,"rationale":"Open settings","execute_immediately":true}],"limitations":[]}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNestedObjectValuesOutsideTheSharedPlanContract() {
+        PlanParser.parse(
+            """{"summary":"Open Maps","steps":[{"capability":"OPEN_SUPPORTED_APP","target":null,"value":{"package_name":"com.google.android.apps.maps"},"rationale":"Open the selected app"}],"limitations":[]}"""
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsMalformedModelJson() {
         PlanParser.parse("This is not a structured task plan.")
     }
@@ -131,7 +152,7 @@ class PlanParserTest {
     @Test
     fun opensOnlyAnExplicitlySupportedAndroidApp() {
         val plan = PlanParser.parse(
-            """{"summary":"Open Maps","steps":[{"capability":"OPEN_SUPPORTED_APP","target":null,"value":{"package_name":"com.google.android.apps.maps"},"rationale":"Open the selected app"}],"limitations":[]}"""
+            """{"summary":"Open Maps","steps":[{"capability":"OPEN_SUPPORTED_APP","target":null,"value":"{\"package_name\":\"com.google.android.apps.maps\"}","rationale":"Open the selected app"}],"limitations":[]}"""
         )
         assertEquals("Open Google Maps", plan.steps.single().target)
         assertEquals(RiskLevel.LOW, plan.steps.single().risk)
@@ -140,14 +161,14 @@ class PlanParserTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArbitraryPackageLaunch() {
         PlanParser.parse(
-            """{"summary":"Open a package","steps":[{"capability":"OPEN_SUPPORTED_APP","target":null,"value":{"package_name":"com.example.unknown"},"rationale":"Open app"}],"limitations":[]}"""
+            """{"summary":"Open a package","steps":[{"capability":"OPEN_SUPPORTED_APP","target":null,"value":"{\"package_name\":\"com.example.unknown\"}","rationale":"Open app"}],"limitations":[]}"""
         )
     }
 
     @Test
     fun preparesAnEmailDraftWithoutSendingIt() {
         val plan = PlanParser.parse(
-            """{"summary":"Prepare email","steps":[{"capability":"COMPOSE_EMAIL","target":null,"value":{"to":"person@example.com","subject":"Meeting","body":"See you soon"},"rationale":"Prepare a draft"}],"limitations":[]}"""
+            """{"summary":"Prepare email","steps":[{"capability":"COMPOSE_EMAIL","target":null,"value":"{\"to\":\"person@example.com\",\"subject\":\"Meeting\",\"body\":\"See you soon\"}","rationale":"Prepare a draft"}],"limitations":[]}"""
         )
         assertEquals(RiskLevel.MEDIUM, plan.steps.single().risk)
         assertTrue(PlanParser.displayValue(plan.steps.single()).contains("person@example.com"))
@@ -157,7 +178,7 @@ class PlanParserTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidEmailAddress() {
         PlanParser.parse(
-            """{"summary":"Prepare email","steps":[{"capability":"COMPOSE_EMAIL","target":null,"value":{"to":"not-an-email","subject":"Hi","body":"Hello"},"rationale":"Prepare draft"}],"limitations":[]}"""
+            """{"summary":"Prepare email","steps":[{"capability":"COMPOSE_EMAIL","target":null,"value":"{\"to\":\"not-an-email\",\"subject\":\"Hi\",\"body\":\"Hello\"}","rationale":"Prepare draft"}],"limitations":[]}"""
         )
     }
 
@@ -166,7 +187,7 @@ class PlanParserTest {
         val start = System.currentTimeMillis() + 60L * 60L * 1000L
         val end = start + 30L * 60L * 1000L
         val plan = PlanParser.parse(
-            """{"summary":"Create event","steps":[{"capability":"CREATE_CALENDAR_EVENT","target":null,"value":{"title":"Project meeting","start_at_ms":$start,"end_at_ms":$end,"location":"Office","description":"Planning"},"rationale":"Prepare event"}],"limitations":[]}"""
+            """{"summary":"Create event","steps":[{"capability":"CREATE_CALENDAR_EVENT","target":null,"value":"{\"title\":\"Project meeting\",\"start_at_ms\":$start,\"end_at_ms\":$end,\"location\":\"Office\",\"description\":\"Planning\"}","rationale":"Prepare event"}],"limitations":[]}"""
         )
         assertEquals(RiskLevel.MEDIUM, plan.steps.single().risk)
         assertTrue(PlanParser.displayValue(plan.steps.single()).contains("Project meeting"))
@@ -177,14 +198,14 @@ class PlanParserTest {
         val start = System.currentTimeMillis() + 60L * 60L * 1000L
         val end = start - 60_000L
         PlanParser.parse(
-            """{"summary":"Create event","steps":[{"capability":"CREATE_CALENDAR_EVENT","target":null,"value":{"title":"Invalid event","start_at_ms":$start,"end_at_ms":$end},"rationale":"Prepare event"}],"limitations":[]}"""
+            """{"summary":"Create event","steps":[{"capability":"CREATE_CALENDAR_EVENT","target":null,"value":"{\"title\":\"Invalid event\",\"start_at_ms\":$start,\"end_at_ms\":$end}","rationale":"Prepare event"}],"limitations":[]}"""
         )
     }
 
     @Test
     fun preparesAlarmInTheClockApp() {
         val plan = PlanParser.parse(
-            """{"summary":"Set alarm","steps":[{"capability":"SET_ALARM","target":null,"value":{"hour":7,"minute":30,"message":"Wake up"},"rationale":"Prepare alarm"}],"limitations":[]}"""
+            """{"summary":"Set alarm","steps":[{"capability":"SET_ALARM","target":null,"value":"{\"hour\":7,\"minute\":30,\"message\":\"Wake up\"}","rationale":"Prepare alarm"}],"limitations":[]}"""
         )
         assertEquals(RiskLevel.MEDIUM, plan.steps.single().risk)
         assertTrue(PlanParser.displayValue(plan.steps.single()).contains("07:30"))
@@ -193,14 +214,14 @@ class PlanParserTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidAlarmTime() {
         PlanParser.parse(
-            """{"summary":"Set alarm","steps":[{"capability":"SET_ALARM","target":null,"value":{"hour":25,"minute":90,"message":"Wake up"},"rationale":"Prepare alarm"}],"limitations":[]}"""
+            """{"summary":"Set alarm","steps":[{"capability":"SET_ALARM","target":null,"value":"{\"hour\":25,\"minute\":90,\"message\":\"Wake up\"}","rationale":"Prepare alarm"}],"limitations":[]}"""
         )
     }
 
     @Test
     fun preparesMapsSearchHandoff() {
         val plan = PlanParser.parse(
-            """{"summary":"Find a location","steps":[{"capability":"OPEN_MAPS_SEARCH","target":null,"value":{"query":"Lagos airport"},"rationale":"Find the place"}],"limitations":[]}"""
+            """{"summary":"Find a location","steps":[{"capability":"OPEN_MAPS_SEARCH","target":null,"value":"{\"query\":\"Lagos airport\"}","rationale":"Find the place"}],"limitations":[]}"""
         )
         assertEquals("Search Maps for: Lagos airport", plan.steps.single().target)
         assertEquals(RiskLevel.MEDIUM, plan.steps.single().risk)
