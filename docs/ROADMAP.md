@@ -111,3 +111,31 @@ A task is complete only when code, tests and appropriate evidence exist.
 
 - [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.
 - [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.
+
+
+## Phase 1 — distribution and security hardening (One-Go branch)
+
+- [x] Keep device control constrained to the typed capability allowlist, reviewed per-step handoffs and operation-hash approval.
+- [x] Keep AccessibilityService, overlays, screen capture, notification reading and broad package/storage permissions out of the Android manifest.
+- [x] JSON-encode local request and memory input; JSON-encode current task text sent to cloud.
+- [x] Reject undeclared planner root/step fields and validate request/response types against the bounded v1 contract on Android and cloud.
+- [x] Add prompt-injection and unknown-field regression tests to the Android/cloud verification suites.
+- [x] Document the Play distribution boundary, permission purpose and pre-submission gates in PHASE1_DISTRIBUTION_SECURITY.md.
+- [ ] Confirm the new branch passes hosted Android unit and emulator CI.
+- [ ] Complete physical permission-denial/revocation, handoff and process-death acceptance on target devices.
+- [ ] Publish and link the real privacy policy; complete Data safety declarations and the in-app plus external account-deletion paths.
+- [ ] Configure owner-held upload signing secrets and verify signed AAB/APK; complete Play Console review.
+
+## Phase 2 — reliable intelligence hardening (One-Go branch)
+
+- [x] Preserve local-first routing, explicit expiring cloud consent, validated-internet checks and deterministic offline fallback.
+- [x] Keep cloud-only planning from reading or transmitting local memory.
+- [x] Improve local memory ranking with Unicode normalization, capped term frequency, document-frequency weighting, title/phrase weighting and duplicate-ID protection.
+- [x] Serialize retrieved private memory as data-only prompt context.
+- [x] Expand Android benchmark reporting with sampled battery range and percentage-point change; label battery telemetry as coarse.
+- [x] Document routing, low-memory behavior, offline procedure and benchmark acceptance protocol in PHASE2_RELIABLE_INTELLIGENCE.md.
+- [ ] Pass hosted Android unit, lint, emulator and release-build verification for this exact branch.
+- [ ] Capture physical Infinix model load, RAM/PSS, latency, battery, thermal and sustained-run evidence.
+- [ ] Pass Airplane Mode local inference/fallback and network failure tests on the handset.
+- [ ] Verify a live paired-device request plus cloud revocation and rate-limit behavior against the intended deployed environment.
+- [ ] Validate at least one additional physical RAM/ABI tier before claiming broad device compatibility.
