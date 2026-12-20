@@ -590,6 +590,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val minAvailableRamMb = measured.minOfOrNull { it.availableRamMb } ?: after.availableRamMb
             val hottestThermal = measured.maxByOrNull { thermalRank(it.thermalStatus) }?.thermalStatus
                 ?: after.thermalStatus
+            val minBatteryPercent = measured.minOfOrNull { it.batteryPercent } ?: after.batteryPercent
+            val maxBatteryPercent = measured.maxOfOrNull { it.batteryPercent } ?: after.batteryPercent
+            val batteryLevelDelta = before.batteryPercent - after.batteryPercent
             val firstChunkTimes = results.mapNotNull { it.firstChunkLatencyMs }.sorted()
             val medianFirstChunk = firstChunkTimes.getOrNull(firstChunkTimes.size / 2)
             val totalCharacters = results.sumOf { it.outputCharacters }
@@ -610,7 +613,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 appendLine("Available RAM before/after: " + before.availableRamMb + " / " + after.availableRamMb + " MB")
                 appendLine("Thermal status before / highest sampled / after: " +
                     before.thermalStatus + " / " + hottestThermal + " / " + after.thermalStatus)
-                appendLine("Battery before / after: " + before.batteryPercent + "% / " + after.batteryPercent + "%")
+                appendLine("Battery level before / after: " + before.batteryPercent + "% / " + after.batteryPercent + "%")
+                appendLine("Battery level range sampled: " + minBatteryPercent + "% to " + maxBatteryPercent + "%")
+                appendLine("Observed battery level change (before - after): " + batteryLevelDelta + " percentage points")
+                appendLine("Battery telemetry is an integer percentage gauge, not a direct energy/discharge measurement.")
                 appendLine("Device: " + before.manufacturer + " " + before.model + " · Android " + before.androidVersion)
                 appendLine("Samples taken every 300 ms.")
                 appendLine("Note: character rate is not token throughput; sampled PSS is not a system-wide peak RSS measurement.")
