@@ -590,9 +590,16 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val minAvailableRamMb = measured.minOfOrNull { it.availableRamMb } ?: after.availableRamMb
             val hottestThermal = measured.maxByOrNull { thermalRank(it.thermalStatus) }?.thermalStatus
                 ?: after.thermalStatus
-            val minBatteryPercent = measured.minOfOrNull { it.batteryPercent } ?: after.batteryPercent
-            val maxBatteryPercent = measured.maxOfOrNull { it.batteryPercent } ?: after.batteryPercent
-            val batteryLevelDelta = before.batteryPercent - after.batteryPercent
+            val batteryReadings = measured.mapNotNull { it.batteryPercent.takeIf { value -> value in 0..100 } }
+            val minBatteryPercent = batteryReadings.minOrNull()
+            val maxBatteryPercent = batteryReadings.maxOrNull()
+            val batteryBefore = before.batteryPercent.takeIf { it in 0..100 }
+            val batteryAfter = after.batteryPercent.takeIf { it in 0..100 }
+            val batteryLevelDelta = if (batteryBefore != null && batteryAfter != null) {
+                batteryBefore - batteryAfter
+            } else {
+                null
+            }
             val firstChunkTimes = results.mapNotNull { it.firstChunkLatencyMs }.sorted()
             val medianFirstChunk = firstChunkTimes.getOrNull(firstChunkTimes.size / 2)
             val totalCharacters = results.sumOf { it.outputCharacters }
@@ -613,9 +620,17 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 appendLine("Available RAM before/after: " + before.availableRamMb + " / " + after.availableRamMb + " MB")
                 appendLine("Thermal status before / highest sampled / after: " +
                     before.thermalStatus + " / " + hottestThermal + " / " + after.thermalStatus)
-                appendLine("Battery level before / after: " + before.batteryPercent + "% / " + after.batteryPercent + "%")
-                appendLine("Battery level range sampled: " + minBatteryPercent + "% to " + maxBatteryPercent + "%")
-                appendLine("Observed battery level change (before - after): " + batteryLevelDelta + " percentage points")
+                appendLine("Battery level before / after: " +
+                    (batteryBefore?.let { it.toString() + "%" } ?: "unavailable") + " / " +
+                    (batteryAfter?.let { it.toString() + "%" } ?: "unavailable"))
+                appendLine("Battery level range sampled: " +
+                    if (minBatteryPercent != null && maxBatteryPercent != null) {
+                        minBatteryPercent.toString() + "% to " + maxBatteryPercent + "%"
+                    } else {
+                        "unavailable"
+                    })
+                appendLine("Observed battery level change (before - after): " +
+                    (batteryLevelDelta?.let { it.toString() + " percentage points" } ?: "unavailable"))
                 appendLine("Battery telemetry is an integer percentage gauge, not a direct energy/discharge measurement.")
                 appendLine("Device: " + before.manufacturer + " " + before.model + " · Android " + before.androidVersion)
                 appendLine("Samples taken every 300 ms.")
