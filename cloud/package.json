@@ -9,7 +9,8 @@
     "db:migration:check": "node scripts/check-spacedrive-migration.mjs",
     "test:coding": "node --experimental-strip-types scripts/check-coding-runner.mjs",
     "test:browser": "node --experimental-strip-types scripts/check-browser-contract.mjs",
-    "test:auth": "node --experimental-strip-types scripts/check-auth-contract.mjs"
+    "test:auth": "node --experimental-strip-types scripts/check-auth-contract.mjs",
+    "test:prompt-safety": "node --experimental-strip-types scripts/check-prompt-boundary.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
