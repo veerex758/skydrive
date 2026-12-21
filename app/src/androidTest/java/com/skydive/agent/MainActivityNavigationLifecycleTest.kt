@@ -27,7 +27,7 @@ class MainActivityNavigationLifecycleTest {
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("navigation-item-settings").performClick()
+        composeRule.onNodeWithText("Settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
