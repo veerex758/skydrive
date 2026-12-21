@@ -115,6 +115,25 @@ class DeviceProfilerTest {
     }
 
     @Test
+    fun reportIncludesFuelGaugeTelemetryAndMarksUnsupportedValues() {
+        val measured = profile().copy(
+            batteryEnergyNwh = 1_800_000_000L,
+            batteryChargeCounterUah = 420_000L,
+            batteryCurrentNowUa = -250_000L,
+            batteryCurrentAverageUa = -180_000L,
+            batteryStatus = "DISCHARGING"
+        ).asReport()
+        assertTrue(measured.contains("1800000000 nWh"))
+        assertTrue(measured.contains("420000 µAh"))
+        assertTrue(measured.contains("-250000 µA"))
+        assertTrue(measured.contains("DISCHARGING"))
+
+        val unavailable = profile().asReport()
+        assertTrue(unavailable.contains("Battery remaining-energy gauge: unavailable"))
+        assertTrue(unavailable.contains("Battery charge status: UNKNOWN"))
+    }
+
+    @Test
     fun reportIdentifiesMemFusionAsNotPhysicalInferenceMemory() {
         val report = profile(appHeapClassMb = 128).asReport()
         assertTrue(report.contains("App heap class (diagnostic only): 128 MB"))

@@ -47,6 +47,13 @@ object AgentPlanGuard {
                 "A task step contains invalid target or rationale data."
             }
             require((step.value?.length ?: 0) <= 4_000) { "A task step exceeds its content limit." }
+            val capability = CapabilityRegistry.require(step.capability)
+            require(capability.requiresExplicitApproval) {
+                "The planner proposed a capability that is not user-approvable."
+            }
+            require(step.risk == capability.risk) {
+                "The planner assigned a risk level that does not match the capability registry."
+            }
             require(step.status == StepStatus.AWAITING_APPROVAL && step.resultMessage == null) {
                 "New task proposals cannot arrive pre-approved or pre-executed."
             }

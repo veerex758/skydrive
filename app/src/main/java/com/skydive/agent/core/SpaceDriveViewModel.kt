@@ -104,7 +104,13 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         database.auditDao(),
         database.syncMetadataDao(),
         database,
-        vault
+        vault,
+        emergencyStopPreference = {
+            application.getSharedPreferences(
+                "spacedrive_safety",
+                android.content.Context.MODE_PRIVATE
+            ).getBoolean("emergency_stop_active", false)
+        }
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)
@@ -124,7 +130,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
     )
     private val planner = TaskPlanner(localModel, cloudPlanner)
     private val agentRuntime = SpaceDriveAgentRuntime(planner, repository::localMemoryContext)
-    private val executor = ApprovedActionExecutor(application, database.noteDao(), vault)
+    private val executor = ApprovedActionExecutor(application)
 
     private val _uiState = MutableStateFlow(SpaceDriveUiState())
     val uiState: StateFlow<SpaceDriveUiState> = _uiState.asStateFlow()
@@ -590,6 +596,16 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             val minAvailableRamMb = measured.minOfOrNull { it.availableRamMb } ?: after.availableRamMb
             val hottestThermal = measured.maxByOrNull { thermalRank(it.thermalStatus) }?.thermalStatus
                 ?: after.thermalStatus
+            val batteryReadings = measured.mapNotNull { it.batteryPercent.takeIf { value -> value in 0..100 } }
+            val minBatteryPercent = batteryReadings.minOrNull()
+            val maxBatteryPercent = batteryReadings.maxOrNull()
+            val batteryBefore = before.batteryPercent.takeIf { it in 0..100 }
+            val batteryAfter = after.batteryPercent.takeIf { it in 0..100 }
+            val batteryLevelDelta = if (batteryBefore != null && batteryAfter != null) {
+                batteryBefore - batteryAfter
+            } else {
+                null
+            }
             val firstChunkTimes = results.mapNotNull { it.firstChunkLatencyMs }.sorted()
             val medianFirstChunk = firstChunkTimes.getOrNull(firstChunkTimes.size / 2)
             val totalCharacters = results.sumOf { it.outputCharacters }
@@ -610,7 +626,39 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 appendLine("Available RAM before/after: " + before.availableRamMb + " / " + after.availableRamMb + " MB")
                 appendLine("Thermal status before / highest sampled / after: " +
                     before.thermalStatus + " / " + hottestThermal + " / " + after.thermalStatus)
-                appendLine("Battery before / after: " + before.batteryPercent + "% / " + after.batteryPercent + "%")
+                appendLine("Battery level before / after: " +
+                    (batteryBefore?.let { it.toString() + "%" } ?: "unavailable") + " / " +
+                    (batteryAfter?.let { it.toString() + "%" } ?: "unavailable"))
+                val energyBefore = before.batteryEnergyNwh.takeIf { it >= 0L }
+                val energyAfter = after.batteryEnergyNwh.takeIf { it >= 0L }
+                val energyGaugeDelta = if (
+                    energyBefore != null && energyAfter != null &&
+                    before.batteryStatus == "DISCHARGING" && after.batteryStatus == "DISCHARGING" &&
+                    energyBefore >= energyAfter
+                ) energyBefore - energyAfter else null
+                appendLine("Remaining-energy gauge before / after: " +
+                    (energyBefore?.let { String.format("%.2f mWh", it / 1_000_000.0) } ?: "unavailable") + " / " +
+                    (energyAfter?.let { String.format("%.2f mWh", it / 1_000_000.0) } ?: "unavailable"))
+                appendLine("Discharging remaining-energy gauge decrease: " +
+                    (energyGaugeDelta?.let { String.format("%.2f mWh", it / 1_000_000.0) } ?: "not measurable"))
+                appendLine("Battery charge status before / after: " + before.batteryStatus + " / " + after.batteryStatus)
+                val currentSamples = measured.mapNotNull {
+                    it.batteryCurrentAverageUa.takeIf { value -> value != -1L }
+                }
+                appendLine("Average battery current sampled range: " +
+                    (if (currentSamples.isNotEmpty()) {
+                        currentSamples.minOrNull().toString() + " to " + currentSamples.maxOrNull() + " µA"
+                    } else "unavailable"))
+                appendLine("Battery fuel-gauge values are device-reported and are not direct app-only power measurements.")
+                appendLine("Battery level range sampled: " +
+                    if (minBatteryPercent != null && maxBatteryPercent != null) {
+                        minBatteryPercent.toString() + "% to " + maxBatteryPercent + "%"
+                    } else {
+                        "unavailable"
+                    })
+                appendLine("Observed battery level change (before - after): " +
+                    (batteryLevelDelta?.let { it.toString() + " percentage points" } ?: "unavailable"))
+                appendLine("Battery telemetry is an integer percentage gauge, not a direct energy/discharge measurement.")
                 appendLine("Device: " + before.manufacturer + " " + before.model + " · Android " + before.androidVersion)
                 appendLine("Samples taken every 300 ms.")
                 appendLine("Note: character rate is not token throughput; sampled PSS is not a system-wide peak RSS measurement.")
@@ -884,14 +932,14 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                         return@withLock
                     }
 
-                    withContext(Dispatchers.IO) {
+                    val attemptedRecord = withContext(Dispatchers.IO) {
                         repository.setStepStatus(
                             taskId,
                             stepId,
                             StepStatus.ATTEMPTED,
                             "User approved this exact step."
                         )
-                    }
+                    } ?: error("The approved step could not be recorded as attempted.")
 
                     // Once ATTEMPTED is persisted, cancellation is conservatively recorded
                     // as uncertain; SpaceDrive must never blindly replay a side effect.
@@ -906,10 +954,18 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                         return@withLock
                     }
 
-                    val outcome = executor.execute(approvedStep)
+                    // Authorization is derived from the persisted attempted record, not
+                    // from the earlier in-memory proposal or pre-attempt approval snapshot.
+                    val permit = ActionAuthorizationPolicy.authorize(
+                        record = attemptedRecord,
+                        stepId = stepId,
+                        emergencyStopActive = false
+                    )
+                    val attemptedStep = attemptedRecord.plan.steps.first { it.id == stepId }
+                    val outcome = executor.execute(attemptedRecord.id, attemptedStep, permit)
                     withContext(Dispatchers.IO) {
                         repository.setStepStatus(taskId, stepId, outcome.status, outcome.message)
-                    }
+                    } ?: error("The execution outcome could not be persisted; manual review is required.")
                 }
             } catch (cancelled: CancellationException) {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -923,6 +979,18 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 throw cancelled
             } catch (failure: Exception) {
+                // An exception after the ATTEMPTED write may have happened after an
+                // external handoff. Reconcile conservatively rather than leaving a
+                // step in a state that a future worker could interpret as retryable.
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching {
+                        repository.interruptActiveStep(
+                            taskId,
+                            stepId,
+                            "Execution stopped before its outcome was durably recorded. Review before retrying."
+                        )
+                    }
+                }
                 _uiState.update { it.copy(planningError = failure.message ?: "Action was not completed.") }
             } finally {
                 activeExecutionJobs.remove(executionKey)

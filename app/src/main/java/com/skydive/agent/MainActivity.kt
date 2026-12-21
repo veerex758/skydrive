@@ -41,6 +41,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.skydive.agent.core.AuditEvent
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
+import com.skydive.agent.core.CapabilityRegistry
 import com.skydive.agent.core.PlanParser
 import com.skydive.agent.core.MemoryCategory
 import com.skydive.agent.core.PlanStep
@@ -126,18 +129,19 @@ private enum class Destination(val label: String, val icon: ImageVector) {
 private fun EmergencyStopBar(
     state: SpaceDriveUiState,
     onStop: () -> Unit,
-    onResume: () -> Unit
+    onResume: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when {
             !state.safetyReady -> {
                 Text(
                     state.safetyStatus,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -152,8 +156,19 @@ private fun EmergencyStopBar(
                 TextButton(onClick = onResume) { Text("Resume") }
             }
             else -> {
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onStop) { Text("Emergency stop") }
             }
+        }
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.testTag("navigation-item-settings")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Settings"
+            )
         }
     }
 }
@@ -167,6 +182,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 .getBoolean("completed", false)
         )
     }
+    var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
     if (!onboardingComplete) {
         OnboardingScreen(
             onContinue = {
@@ -176,21 +192,33 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
             }
         )
     } else {
-    var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             EmergencyStopBar(
                 state = state,
                 onStop = viewModel::activateEmergencyStop,
-                onResume = viewModel::resumeOperations
+                onResume = viewModel::resumeOperations,
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                Destination.values().filterNot { it == Destination.CODE }.forEach { destination ->
+            NavigationBar(
+                modifier = Modifier.fillMaxWidth().testTag("bottom-navigation-container"),
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp
+            ) {
+                listOf(
+                    Destination.ASSISTANT,
+                    Destination.TASKS,
+                    Destination.MODELS,
+                    Destination.LIVE,
+                    Destination.ACTIVITY
+                ).forEach { destination ->
                     NavigationBarItem(
+                        modifier = Modifier.testTag(
+                            "navigation-item-${destination.name.lowercase(Locale.ROOT)}"
+                        ),
                         selected = selected == destination.name,
                         onClick = { selected = destination.name },
                         icon = { Icon(destination.icon, contentDescription = destination.label) },
@@ -596,7 +624,7 @@ private fun TaskCard(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    if (step.risk == RiskLevel.MEDIUM) confirmStep = step
+                                    if (CapabilityRegistry.require(step.capability).requiresCapabilityConfirmation) confirmStep = step
                                     else onApprove(task.id, step.id)
                                 },
                                 enabled = readiness == StepReadiness.READY &&

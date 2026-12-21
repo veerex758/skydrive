@@ -111,3 +111,52 @@ A task is complete only when code, tests and appropriate evidence exist.
 
 - [x] Spoken task summaries through Android TextToSpeech when a matching installed offline voice is available; explicit speak/stop control, no online voice fallback.
 - [ ] Physical-device voice language, voice availability, audio focus and interrupt behavior validation.
+
+
+## Phase 1 — distribution and security hardening (One-Go branch)
+
+- [x] Keep device control constrained to the typed capability allowlist, reviewed per-step handoffs and operation-hash approval.
+- [x] Keep AccessibilityService, overlays, screen capture, notification reading and broad package/storage permissions out of the Android manifest.
+- [x] JSON-encode local request and memory input; JSON-encode current task text sent to cloud.
+- [x] Reject undeclared planner root/step fields and validate request/response types against the bounded v1 contract on Android and cloud.
+- [x] Add prompt-injection and unknown-field regression tests to the Android/cloud verification suites.
+- [x] Document the Play distribution boundary, permission purpose and pre-submission gates in PHASE1_DISTRIBUTION_SECURITY.md.
+- [ ] Confirm the new branch passes hosted Android unit and emulator CI.
+- [ ] Complete physical permission-denial/revocation, handoff and process-death acceptance on target devices.
+- [ ] Publish and link the real privacy policy; complete Data safety declarations and the in-app plus external account-deletion paths.
+- [ ] Configure owner-held upload signing secrets and verify signed AAB/APK; complete Play Console review.
+
+## Phase 2 — reliable intelligence hardening (One-Go branch)
+
+- [x] Preserve local-first routing, explicit expiring cloud consent, validated-internet checks and deterministic offline fallback.
+- [x] Keep cloud-only planning from reading or transmitting local memory.
+- [x] Improve local memory ranking with Unicode normalization, capped term frequency, document-frequency weighting, title/phrase weighting and duplicate-ID protection.
+- [x] Serialize retrieved private memory as data-only prompt context.
+- [x] Expand Android benchmark reporting with sampled battery range and percentage-point change; label battery telemetry as coarse.
+- [x] Document routing, low-memory behavior, offline procedure and benchmark acceptance protocol in PHASE2_RELIABLE_INTELLIGENCE.md.
+- [ ] Pass hosted Android unit, lint, emulator and release-build verification for this exact branch.
+- [ ] Capture physical Infinix model load, RAM/PSS, latency, battery, thermal and sustained-run evidence.
+- [ ] Pass Airplane Mode local inference/fallback and network failure tests on the handset.
+- [ ] Verify a live paired-device request plus cloud revocation and rate-limit behavior against the intended deployed environment.
+- [ ] Validate at least one additional physical RAM/ABI tier before claiming broad device compatibility.
+
+
+## Phase 2 and Phase 3 engineering increment — current branch
+
+- [x] Avoid cloud readiness probes in Local only and Automatic-without-consent modes.
+- [x] Defer cloud readiness checks until local inference has failed on an Automatic local-first route.
+- [x] Add offline/no-consent/local-first/cloud-only fallback routing regression tests.
+- [x] Add Android fuel-gauge diagnostics for remaining energy, charge counter, current and charge status, with unsupported values marked unavailable.
+- [x] Keep fuel-gauge data caveats explicit; measurements are not app-only power attribution.
+- [x] Add a central descriptor registry for every declared capability, including risk, execution mode, approval, confirmation, background eligibility and verification mode.
+- [x] Bind executor dispatch to a short-lived permit derived from the persisted approved plan revision/hash and attempted step.
+- [x] Consume each execution permit once and bind it to its task ID.
+- [x] Split database-note and Android-intent execution into separate adapters; revalidate adapter input and preserve handoff semantics.
+- [x] Make approval, attempt, interruption and plan-step removal read/check/write/audit transitions atomic Room transactions.\n- [x] Prevent generic status updates from bypassing the dedicated approval-receipt transaction; recheck emergency stop immediately before Android handoff dispatch.
+- [x] Add pure policy tests for registry coverage and action authorization; add Room instrumentation tests for concurrent state transitions and interruption recovery.
+- [ ] Successful CI for the exact new commit: cloud type-check, unit tests, Android instrumentation, lint, debug/release builds and One-Go acceptance.
+- [ ] Physical Infinix X6525D battery/energy, latency, RAM/PSS, thermal and sustained-run evidence.
+- [ ] Physical offline/Airplane Mode and every supported Android handoff acceptance.
+- [ ] Independent security review of persisted approval, one-use permit, adapter and process-death boundaries.
+
+This increment remains in the open draft PR. A green CI run will not by itself constitute physical-device acceptance, merge approval, production release or Play Store approval.

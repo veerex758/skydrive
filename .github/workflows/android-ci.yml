@@ -60,6 +60,7 @@ jobs:
           npm run test:coding
           npm run test:browser
           npm run test:auth
+          npm run test:prompt-safety
 
       - name: Restore protected release upload key
         if: ${{ github.ref == 'refs/heads/main' }}
@@ -170,3 +171,46 @@ jobs:
             app/build/outputs/spacedrive-release-checksums.txt
             app/build/reports/androidTests/connected/debug/**
           if-no-files-found: error
+
+
+      - name: One-Go Android acceptance gate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_SIGNED_APK="app/build/outputs/apk/release/app-release.apk"
+          RELEASE_UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          RELEASE_AAB="app/build/outputs/bundle/release/app-release.aab"
+          LINT_HTML="app/build/reports/lint-results-debug.html"
+          LINT_XML="app/build/reports/lint-results-debug.xml"
+          CHECKSUMS="app/build/outputs/spacedrive-release-checksums.txt"
+
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_AAB"
+          test -s "$LINT_HTML" || test -s "$LINT_XML"
+          test -s "$CHECKSUMS"
+
+          if [ -s "$RELEASE_SIGNED_APK" ]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$RELEASE_SIGNED_APK"
+            jarsigner -verify "$RELEASE_AAB"
+          else
+            test -s "$RELEASE_UNSIGNED_APK"
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "Production main cannot pass One-Go without an owner-signed APK and AAB."
+              exit 1
+            fi
+            echo "Feature-branch release candidates are unsigned; production distribution remains blocked."
+          fi
+
+          if ! find app/build -type f -name '*.xml' \( -path '*/androidTest-results/*' -o -path '*/androidTests/*' \) -print -quit | grep -q .; then
+            echo "Android emulator instrumentation XML results were not produced."
+            exit 1
+          fi
+
+          (
+            cd app/build/outputs
+            sha256sum --check spacedrive-release-checksums.txt
+          )
+
+          echo "One-Go Android acceptance checks passed for unit tests, emulator tests, lint, build outputs and SHA-256 verification."

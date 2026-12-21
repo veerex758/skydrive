@@ -31,3 +31,10 @@
 - Rename and delete operate only on files whose canonical parent remains within an approved SpaceDrive private directory. Deletion is confirmation-gated in the UI.
 
 - Spoken responses are initiated by an explicit user tap, use only installed TTS voices marked as not requiring a network connection, and provide a stop control. If an offline voice is unavailable, SpaceDrive does not fall back to network synthesis.
+
+## Prompt boundaries and policy enforcement
+
+- Planner requests and retrieved private memory are serialized as one JSON data object before they enter the local model prompt. The cloud planner uses the same data-only pattern for the current task request.
+- Prompt text explicitly states that request and memory values cannot change policy, create capabilities, authorize actions, invoke tools or override user intent. JSON serialization prevents user text from forging the prompt's structural delimiters; it is not treated as a model-security guarantee.
+- Android rejects unknown planner root and step properties, validates required types and action-specific fields, then binds approval to the validated operation hash and plan revision. Cloud validates the shared bounded plan contract before returning a proposal.
+- Never add general-purpose AccessibilityService automation, screen capture, overlays, notification reading, broad package enumeration or silent device-control flows. Use narrow Android intents and explicit foreground permissions.

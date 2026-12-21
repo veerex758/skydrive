@@ -1,5 +1,6 @@
 package com.skydive.agent.core
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +26,26 @@ class LightweightTaskPlannerTest {
         val plan = planner.createPlan("search maps for Kogi State University").getOrThrow()
         assertEquals(CapabilityId.OPEN_MAPS_SEARCH, plan.steps.single().capability)
         assertTrue(plan.steps.single().value!!.contains("Kogi State University"))
+    }
+
+
+    @Test
+    fun preparesAlarmForExplicit24HourTime() {
+        val plan = planner.createPlan("set alarm 18:45 for evening revision").getOrThrow()
+        val step = plan.steps.single()
+        assertEquals(CapabilityId.SET_ALARM, step.capability)
+        assertEquals(RiskLevel.MEDIUM, step.risk)
+        val payload = JSONObject(step.value!!)
+        assertEquals(18, payload.getInt("hour"))
+        assertEquals(45, payload.getInt("minute"))
+        assertEquals("evening revision", payload.getString("message"))
+    }
+
+    @Test
+    fun rejectsInvalidOrAmbiguousAlarmTime() {
+        assertTrue(planner.createPlan("set alarm 24:00").isFailure)
+        assertTrue(planner.createPlan("set alarm 07:60").isFailure)
+        assertTrue(planner.createPlan("set alarm tomorrow morning").isFailure)
     }
 
     @Test

@@ -1,0 +1,5 @@
+brand_group,manufacturer,exact_model_sku,android_release,android_api,vendor_skin_build,security_patch,abi,soc,physical_ram_gb,free_storage_gb,app_commit,apk_sha256,local_model_mode,offline_workflows_passed,security_suite_passed,crash_anr_result,thermal_result,battery_result,evidence_link,status,notes
+TECNO,,,,,,,,,,,,,,,,,,,,NOT_TESTED,
+Infinix,Infinix,X6525D,14,,,,,,,,,,,NOT_TESTED,,,,,,NOT_TESTED,Previously documented target handset; must retest exact candidate build
+Samsung,,,,,,,,,,,,,,,,,,,,NOT_TESTED,
+Other supported Android,,,,,,,,,,,,,,,,,,,,NOT_TESTED,

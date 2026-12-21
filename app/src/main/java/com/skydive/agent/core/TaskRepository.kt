@@ -71,7 +71,13 @@ class TaskRepository(
     private val auditDao: AuditDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val database: RoomDatabase,
-    private val vault: KeystoreVault
+    private val vault: KeystoreVault,
+    /**
+     * Read the synchronous emergency-stop preference at the transaction boundary.
+     * A worker's earlier preflight check is not sufficient: the user may activate
+     * emergency stop between that check and this transaction.
+     */
+    private val emergencyStopPreference: () -> Boolean = { false }
 ) {
     fun observeTasks(): Flow<List<TaskRecord>> =
         taskDao.observeAll().map { entities ->
@@ -593,12 +599,16 @@ class TaskRepository(
         stepId: String,
         status: StepStatus,
         message: String? = null
-    ): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    ): TaskRecord? = database.withTransaction {
+        // Serialize the read, transition check, state update and audit as one unit.
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         val validTransition = when (status) {
-            StepStatus.APPROVED -> matchingStep.status == StepStatus.AWAITING_APPROVAL
+            // Approval has its own transaction because it must persist the exact
+            // current plan revision and canonical hash with the approved step.
+            StepStatus.APPROVED -> false
             StepStatus.ATTEMPTED -> matchingStep.status == StepStatus.APPROVED
             StepStatus.VERIFIED,
             StepStatus.HANDOFF_OPENED,
@@ -619,20 +629,18 @@ class TaskRepository(
         val updated = entity.copy(
             encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
             state = newState.name,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "STEP_STATUS_CHANGED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;status=${status.name};taskState=${newState.name}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "STEP_STATUS_CHANGED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";status=" + status.name + ";taskState=" + newState.name
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
     suspend fun confirmHandoffOutcome(taskId: String, stepId: String): TaskRecord? =
@@ -752,17 +760,18 @@ class TaskRepository(
         taskId: String,
         stepId: String,
         reason: String
-    ): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    ): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         if (current.state == TaskState.PAUSED && matchingStep.status == StepStatus.APPROVED) {
-            return current
+            return@withTransaction current
         }
         val nextStatus = when (matchingStep.status) {
             StepStatus.APPROVED -> StepStatus.AWAITING_APPROVAL
             StepStatus.ATTEMPTED -> StepStatus.UNKNOWN
-            else -> return current
+            else -> return@withTransaction current
         }
         val updatedPlan = current.plan.copy(
             steps = current.plan.steps.map { step ->
@@ -779,33 +788,32 @@ class TaskRepository(
             state = nextTaskState.name,
             approvedRevision = null,
             approvedPlanHash = null,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = if (nextStatus == StepStatus.UNKNOWN) {
-                        "STEP_INTERRUPTED_UNCERTAIN"
-                    } else {
-                        "STEP_APPROVAL_REVOKED"
-                    },
-                    taskId = taskId,
-                    details = "stepId=$stepId;status=${nextStatus.name};reason=${reason.take(240)}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = if (nextStatus == StepStatus.UNKNOWN) {
+                    "STEP_INTERRUPTED_UNCERTAIN"
+                } else {
+                    "STEP_APPROVAL_REVOKED"
+                },
+                taskId = taskId,
+                details = "stepId=" + stepId + ";status=" + nextStatus.name + ";reason=" + reason.take(240)
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
-    suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    suspend fun removeStep(taskId: String, stepId: String): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
         require(current.state == TaskState.NEEDS_REVIEW) {
             "A plan can only be edited before any step has been approved."
         }
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         require(matchingStep.status == StepStatus.AWAITING_APPROVAL) {
             "Only an unapproved step can be removed. Rejected or attempted steps remain in task history."
         }
@@ -820,24 +828,24 @@ class TaskRepository(
             planRevision = current.planRevision + 1,
             approvedRevision = null,
             approvedPlanHash = null,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "PLAN_STEP_REMOVED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;revision=${current.planRevision + 1}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "PLAN_STEP_REMOVED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";revision=" + (current.planRevision + 1)
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
-    suspend fun approveStep(taskId: String, stepId: String): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    suspend fun approveStep(taskId: String, stepId: String): TaskRecord? = database.withTransaction {
+        // Approval is a read-check-write transaction: no stale plan can be approved
+        // between a planner update and the approval receipt being persisted.
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
         require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
             "This task is not awaiting an approved step."
@@ -862,8 +870,8 @@ class TaskRepository(
         }
 
         val updatedPlan = current.plan.copy(
-            steps = current.plan.steps.map { step ->
-                if (step.id == stepId) step.copy(status = StepStatus.APPROVED) else step
+            steps = current.plan.steps.map { candidate ->
+                if (candidate.id == stepId) candidate.copy(status = StepStatus.APPROVED) else candidate
             }
         )
         val updated = entity.copy(
@@ -871,20 +879,18 @@ class TaskRepository(
             state = TaskState.APPROVED.name,
             approvedRevision = current.planRevision,
             approvedPlanHash = hash,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "STEP_APPROVED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;revision=${current.planRevision};approvalHash=$hash"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "STEP_APPROVED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";revision=" + current.planRevision + ";approvalHash=" + hash
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
     /**
@@ -954,7 +960,11 @@ class TaskRepository(
 
         val savedStopLatch = settingsDao.find("emergency_stop_active")
             ?.let { vault.decrypt(it.encryptedValue) == "true" } ?: false
-        if (savedStopLatch) {
+        // This callback reads the synchronously committed SharedPreferences latch
+        // inside the same Room transaction that writes the note and its receipt.
+        // Fail closed if the preference store cannot be read.
+        val preferenceStopLatch = runCatching { emergencyStopPreference() }.getOrDefault(true)
+        if (savedStopLatch || preferenceStopLatch) {
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.STOPPED,
                 "Emergency stop is active. The local action was not started."
