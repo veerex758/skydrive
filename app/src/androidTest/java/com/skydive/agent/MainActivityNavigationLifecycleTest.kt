@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,9 +33,9 @@ class MainActivityNavigationLifecycleTest {
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
-        val continueButton = composeRule.onNodeWithText("Continue to SpaceDrive")
-        if (continueButton.fetchSemanticsNodes().isNotEmpty()) {
-            continueButton.performClick()
+        val continueButtons = composeRule.onAllNodesWithText("Continue to SpaceDrive")
+        if (continueButtons.fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()) {
+            continueButtons[0].performClick()
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Five everyday shortcuts").assertIsDisplayed()
