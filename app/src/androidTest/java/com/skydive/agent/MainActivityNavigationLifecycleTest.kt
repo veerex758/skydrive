@@ -1,7 +1,10 @@
 package com.skydive.agent
 
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,10 +18,12 @@ class MainActivityNavigationLifecycleTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun settingsNavigationAndSelectedDestinationSurviveActivityRecreation() {
+    fun allPrimaryDestinationsAndSettingsRemainReachableAcrossActivityRecreation() {
         composeRule.activityRule.scenario.onActivity { activity ->
-            activity.getSharedPreferences("spacedrive_onboarding", android.content.Context.MODE_PRIVATE)
-                .edit()
+            activity.getSharedPreferences(
+                "spacedrive_onboarding",
+                android.content.Context.MODE_PRIVATE
+            ).edit()
                 .putBoolean("completed", false)
                 .commit()
         }
@@ -27,13 +32,35 @@ class MainActivityNavigationLifecycleTest {
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("navigation-item-settings", useUnmergedTree = true).performClick()
+
+        // Verify every primary destination is rendered and actually selectable.
+        composeRule.onNodeWithTag("bottom-navigation-container").assertExists()
+        composeRule.onNodeWithTag("navigation-item-assistant").assertIsSelected()
+        listOf("tasks", "models", "live", "activity").forEach { destination ->
+            composeRule.onNodeWithTag("navigation-item-$destination")
+                .assertExists()
+                .performClick()
+                .assertIsSelected()
+        }
+        composeRule.onNodeWithTag("navigation-item-assistant")
+            .performClick()
+            .assertIsSelected()
+
+        // Settings is deliberately a top-bar action, not a sixth crowded
+        // bottom-navigation item. Verify its real click semantics and route.
+        composeRule.onNodeWithTag(
+            "navigation-item-settings",
+            useUnmergedTree = true
+        ).assertHasClickAction().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
+
+        // The selected destination must be restored, not reset to Assistant.
         composeRule.onNodeWithText("Settings and privacy").assertExists()
+        composeRule.onNodeWithText("Review permissions").assertExists()
     }
 }
