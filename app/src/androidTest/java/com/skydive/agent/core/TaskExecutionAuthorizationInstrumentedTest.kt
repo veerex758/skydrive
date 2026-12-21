@@ -62,7 +62,7 @@ class TaskExecutionAuthorizationInstrumentedTest {
     }
 
     @Test
-    fun concurrentApprovalAndAttemptRequestsCommitOnlyOneTransition() = runBlocking {
+    fun concurrentApprovalAndAttemptRequestsCommitOnlyOneTransition(): Unit = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
 
         val approvalResults = coroutineScope {
@@ -108,7 +108,7 @@ class TaskExecutionAuthorizationInstrumentedTest {
 
 
     @Test
-    fun genericStatusSetterCannotCreateApprovalWithoutRevisionReceipt() = runBlocking {
+    fun genericStatusSetterCannotCreateApprovalWithoutRevisionReceipt(): Unit = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
 
         val result = runCatching {
@@ -128,7 +128,7 @@ class TaskExecutionAuthorizationInstrumentedTest {
     }
 
     @Test
-    fun processInterruptionMakesAttemptUnknownAndRevokesExecutionAuthorization() = runBlocking {
+    fun processInterruptionMakesAttemptUnknownAndRevokesExecutionAuthorization(): Unit = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
         repository.approveStep(created.id, "settings-step")
         repository.setStepStatus(created.id, "settings-step", StepStatus.ATTEMPTED, "Dispatch started.")

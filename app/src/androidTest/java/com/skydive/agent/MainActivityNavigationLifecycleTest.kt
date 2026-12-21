@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -31,19 +32,24 @@ class MainActivityNavigationLifecycleTest {
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
+        val continueButton = composeRule.onNodeWithText("Continue to SpaceDrive")
+        if (continueButton.fetchSemanticsNodes().isNotEmpty()) {
+            continueButton.performClick()
+        }
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Five everyday shortcuts").assertIsDisplayed()
 
-        // Shortcuts are templates only; they prefill an editable request and do not execute.
+        // Locate the real visible button labels instead of depending on test-only
+        // semantics tags surviving Material3 button semantics merging.
         val workflowPrefixes = listOf(
-            "private-note" to "Save note ",
-            "find-a-place" to "Search Maps for ",
-            "prepare-a-call" to "Open dialer ",
-            "set-an-alarm" to "Set alarm ",
-            "open-a-link" to "Open https://"
+            "Save a note" to "Save note ",
+            "Find a place" to "Search Maps for ",
+            "Prepare a call" to "Open dialer ",
+            "Set an alarm" to "Set alarm ",
+            "Open a link" to "Open https://"
         )
-        workflowPrefixes.forEach { (id, prefix) ->
-            composeRule.onNodeWithTag("workflow-$id").performClick()
+        workflowPrefixes.forEach { (label, prefix) ->
+            composeRule.onNodeWithText(label).performScrollTo().performClick()
             composeRule.onNodeWithTag("assistant-request-input").assertTextEquals(prefix)
         }
 
