@@ -1,7 +1,6 @@
 package com.skydive.agent
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -29,7 +28,7 @@ class MainActivityNavigationLifecycleTest {
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         // Target the visible Settings label; its click is handled by the
         // enclosing NavigationBarItem.
-        composeRule.onNodeWithTag("navigation-label-settings", useUnmergedTree = true).performTouchInput { click() }
+        composeRule.onNodeWithText("Settings", useUnmergedTree = true).performTouchInput { click() }
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
