@@ -85,14 +85,14 @@ class MainActivityNavigationLifecycleTest {
                 useUnmergedTree = true
             ).assertHasClickAction().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Settings and privacy").assertIsDisplayed()
+            composeRule.onNodeWithText("Settings and privacy").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Review permissions").performScrollTo().assertIsDisplayed()
 
             scenario.recreate()
             composeRule.waitForIdle()
 
             // The selected destination must survive activity recreation.
-            composeRule.onNodeWithText("Settings and privacy").assertIsDisplayed()
+            composeRule.onNodeWithText("Settings and privacy").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Review permissions").performScrollTo().assertIsDisplayed()
         } finally {
             scenario.close()
