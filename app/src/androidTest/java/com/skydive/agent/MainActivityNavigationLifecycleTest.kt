@@ -27,7 +27,7 @@ class MainActivityNavigationLifecycleTest {
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithTag("navigation-item-settings", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
