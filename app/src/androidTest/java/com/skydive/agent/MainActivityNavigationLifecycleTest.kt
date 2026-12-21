@@ -1,6 +1,7 @@
 package com.skydive.agent
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,16 +26,16 @@ class MainActivityNavigationLifecycleTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
-        // Navigate through the actual visible NavigationBarItem label. The
-        // testTag on NavigationBarItem is not exposed in the merged semantics
-        // tree by the Material component, but its label is.
-        composeRule.onNodeWithText("Settings").performClick()
+        // NavigationBarItem's icon has an explicit accessibility content
+        // description in MainActivity. Target that exposed semantic instead
+        // of assuming its visual label is present in the merged tree.
+        composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
-        composeRule.onNodeWithText("Settings").assertExists()
+        composeRule.onNodeWithContentDescription("Settings").assertExists()
     }
 }
