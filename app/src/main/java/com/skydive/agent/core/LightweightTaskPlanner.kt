@@ -51,6 +51,32 @@ class LightweightTaskPlanner {
                 summary = "Prepare a Maps search"
                 risk = RiskLevel.MEDIUM
             }
+            lower.startsWith("set alarm ") || lower.startsWith("set reminder ") -> {
+                val expression = Regex(
+                    "^(?:set alarm|set reminder)\\s+(\\d{1,2}):(\\d{2})(?:\\s+(?:for|label)\\s+(.+))?$",
+                    RegexOption.IGNORE_CASE
+                )
+                val match = expression.matchEntire(clean)
+                    ?: throw IllegalArgumentException(
+                        "Use 'set alarm HH:mm' and optionally add 'for a label'."
+                    )
+                val hour = match.groupValues[1].toInt()
+                val minute = match.groupValues[2].toInt()
+                require(hour in 0..23 && minute in 0..59) {
+                    "Alarm time must use a valid 24-hour HH:mm time."
+                }
+                val label = match.groupValues[3].trim()
+                require(label.length <= 80) { "The alarm label is too long." }
+                capability = CapabilityId.SET_ALARM
+                value = JSONObject()
+                    .put("hour", hour)
+                    .put("minute", minute)
+                    .put("message", label)
+                    .toString()
+                target = "Prepare an alarm in Clock"
+                summary = "Set an alarm"
+                risk = RiskLevel.MEDIUM
+            }
             lower.startsWith("open https://") -> {
                 capability = CapabilityId.OPEN_WEB_LINK
                 val url = clean.substringAfter("open ").trim()
@@ -74,7 +100,7 @@ class LightweightTaskPlanner {
                 risk = RiskLevel.MEDIUM
             }
             else -> throw IllegalArgumentException(
-                "The lightweight offline assistant supports simple requests only: open settings, save note, search Maps, open an HTTPS link, or prepare the dialer. Load a compatible model or enable cloud AI for other tasks."
+                "The lightweight offline assistant supports simple requests only: open settings, save note, search Maps, prepare an alarm, open an HTTPS link, or prepare the dialer. Load a compatible model or enable cloud AI for other tasks."
             )
         }
 

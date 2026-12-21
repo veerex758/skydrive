@@ -3,6 +3,7 @@ package com.skydive.agent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +33,19 @@ class MainActivityNavigationLifecycleTest {
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         composeRule.waitForIdle()
+
+        // Shortcuts are templates only; they prefill an editable request and do not execute.
+        val workflowPrefixes = listOf(
+            "private-note" to "Save note ",
+            "find-a-place" to "Search Maps for ",
+            "prepare-a-call" to "Open dialer ",
+            "set-an-alarm" to "Set alarm ",
+            "open-a-link" to "Open https://"
+        )
+        workflowPrefixes.forEach { (id, prefix) ->
+            composeRule.onNodeWithTag("workflow-$id").performClick()
+            composeRule.onNodeWithTag("assistant-request-input").assertTextEquals(prefix)
+        }
 
         // Verify every primary destination is rendered and actually selectable.
         composeRule.onNodeWithTag("bottom-navigation-container").assertIsDisplayed()

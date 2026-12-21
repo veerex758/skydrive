@@ -37,12 +37,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.skydive.agent.core.AiRoutingMode
+import com.skydive.agent.core.EverydayWorkflowCatalog
 import com.skydive.agent.core.SpaceDriveUiState
 
 private val SpaceNavy = Color(0xFF071321)
@@ -65,10 +67,13 @@ fun SpaceDriveDashboard(
     onOpenCode: () -> Unit
 ) {
     var request by rememberSaveable { mutableStateOf("") }
+    var selectedWorkflowId by rememberSaveable { mutableStateOf("") }
+    // The five deterministic workflows remain available offline without a
+    // downloaded model. Cloud only stays strict and never silently goes local.
     val canPlan = when (state.aiRoutingMode) {
-        AiRoutingMode.LOCAL_ONLY -> state.modelLoaded
+        AiRoutingMode.LOCAL_ONLY,
+        AiRoutingMode.AUTOMATIC -> true
         AiRoutingMode.CLOUD_ONLY -> state.cloudConfigured && state.cloudAiEnabled
-        AiRoutingMode.AUTOMATIC -> state.modelLoaded || (state.cloudConfigured && state.cloudAiEnabled)
     }
 
     Column(
@@ -89,7 +94,15 @@ fun SpaceDriveDashboard(
             }
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (state.modelLoaded) Color(0xFF47D7A0) else SpaceBlue))
             Spacer(Modifier.width(6.dp))
-            Text(if (state.modelLoaded) "LOCAL READY" else "STANDBY", color = SpaceMuted, style = MaterialTheme.typography.labelSmall)
+            Text(
+                when {
+                    state.modelLoaded -> "LOCAL READY"
+                    canPlan -> "LIGHTWEIGHT READY"
+                    else -> "STANDBY"
+                },
+                color = SpaceMuted,
+                style = MaterialTheme.typography.labelSmall
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -137,10 +150,40 @@ fun SpaceDriveDashboard(
                     if (state.modelLoaded) "On-device intelligence is available." else state.modelStatus,
                     color = SpaceMuted, style = MaterialTheme.typography.bodySmall
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PromptChip("Plan my day", Modifier.weight(1f)) { request = "Help me plan my day." }
-                    PromptChip("Find a file", Modifier.weight(1f)) { request = "Help me find a file on this device." }
-                    PromptChip("Write code", Modifier.weight(1f)) { request = "Help me create a coding task." }
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Five everyday shortcuts", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Choose a workflow, add its details, then review the proposed action.",
+                        color = SpaceMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    EverydayWorkflowCatalog.initial.chunked(2).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { workflow ->
+                                PromptChip(
+                                    workflow.title,
+                                    Modifier.weight(1f).testTag("workflow-" + workflow.id)
+                                ) {
+                                    selectedWorkflowId = workflow.id
+                                    request = workflow.promptPrefix
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    EverydayWorkflowCatalog.find(selectedWorkflowId)?.let { selectedWorkflow ->
+                        Text(
+                            selectedWorkflow.description,
+                            color = SpaceMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
         }
@@ -155,7 +198,7 @@ fun SpaceDriveDashboard(
                 OutlinedTextField(
                     value = request,
                     onValueChange = { request = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("assistant-request-input"),
                     minLines = 2,
                     maxLines = 4,
                     placeholder = { Text("What would you like me to do?", color = SpaceMuted) },
@@ -184,7 +227,18 @@ fun SpaceDriveDashboard(
                 }
                 state.planningError?.let { Text(it, color = Color(0xFFFF9B9B), style = MaterialTheme.typography.bodySmall) }
                 if (!canPlan) {
-                    Text("Set up a local model or enable configured cloud AI in Settings to start planning.", color = SpaceMuted, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Cloud only is selected. Connect cloud AI or choose Automatic/Local only for the five offline workflows.",
+                        color = SpaceMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = onOpenSettings) { Text("Change AI mode") }
+                } else if (!state.modelLoaded && state.aiRoutingMode != AiRoutingMode.CLOUD_ONLY) {
+                    Text(
+                        "Lightweight mode can prepare these five workflows offline. Load a model for more complex requests.",
+                        color = SpaceMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     TextButton(onClick = onOpenModels) { Text("Explore AI models") }
                 }
             }
@@ -195,7 +249,8 @@ fun SpaceDriveDashboard(
             MetricCard("AI MODE", when {
                 state.modelLoaded -> "On-device"
                 state.cloudAiEnabled && state.cloudConfigured -> "Cloud enabled"
-                else -> "Standby"
+                state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY -> "Cloud only"
+                else -> "Lightweight"
             }, Modifier.weight(1f))
         }
 

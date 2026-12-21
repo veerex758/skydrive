@@ -126,7 +126,8 @@ class TaskExecutionAuthorizationInstrumentedTest {
         assertEquals(null, unchanged.approvedRevision)
         assertEquals(null, unchanged.approvedPlanHash)
     }
-\n    @Test
+
+    @Test
     fun processInterruptionMakesAttemptUnknownAndRevokesExecutionAuthorization() = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
         repository.approveStep(created.id, "settings-step")
