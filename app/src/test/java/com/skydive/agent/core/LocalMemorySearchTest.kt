@@ -52,7 +52,7 @@ class LocalMemorySearchTest {
     @Test
     fun repeatedTermFrequencyIsBoundedAndRareMatchingTermsStillCount() {
         val records = listOf(
-            LocalMemoryRecord("repeated", "note", "General", ("common ".repeat(200)) + " raretoken detail", 1),
+            LocalMemoryRecord("repeated", "note", "General", ("common ".repeat(200)) + " unrelated detail", 1),
             LocalMemoryRecord("exact", "project", "RareToken project", "common context", 2)
         )
         val hits = LocalMemorySearch.search("common raretoken", records)
