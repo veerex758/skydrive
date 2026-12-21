@@ -195,7 +195,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Destination.values().filterNot { it == Destination.CODE }.forEach { destination ->
                     NavigationBarItem(
-                        modifier = Modifier,
+                        modifier = Modifier.testTag("navigation-item-${destination.name.lowercase()}"),
                         selected = selected == destination.name,
                         onClick = { selected = destination.name },
                         icon = { Icon(destination.icon, contentDescription = destination.label) },
