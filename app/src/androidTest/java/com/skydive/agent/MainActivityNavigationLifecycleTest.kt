@@ -1,7 +1,6 @@
 package com.skydive.agent
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,10 +26,9 @@ class MainActivityNavigationLifecycleTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
-        // NavigationBarItem's icon has an explicit accessibility content
-        // description in MainActivity. Target that exposed semantic instead
-        // of assuming its visual label is present in the merged tree.
-        composeRule.onNodeWithTag("navigation-settings", useUnmergedTree = true).performClick()
+        // Exercise the same merged accessibility node exposed to assistive
+        // technology, rather than depending on an internal test-only tag.
+        composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
