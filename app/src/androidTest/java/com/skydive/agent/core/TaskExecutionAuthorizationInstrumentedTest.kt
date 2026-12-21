@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.skydive.agent.actions.LocalDatabaseExecutionAdapter
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.SpaceDriveDatabase
 import java.security.KeyStore
@@ -29,6 +30,7 @@ class TaskExecutionAuthorizationInstrumentedTest {
     private lateinit var repository: TaskRepository
     private lateinit var vault: KeystoreVault
     private lateinit var keyAlias: String
+    @Volatile private var emergencyStopActive = false
 
     @Before
     fun setUp() {
@@ -44,7 +46,8 @@ class TaskExecutionAuthorizationInstrumentedTest {
             database.auditDao(),
             database.syncMetadataDao(),
             database,
-            vault
+            vault,
+            emergencyStopPreference = { emergencyStopActive }
         )
     }
 
@@ -59,6 +62,39 @@ class TaskExecutionAuthorizationInstrumentedTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun emergencyStopPreferenceIsRecheckedInsideTheAtomicLocalNoteTransaction(): Unit = runBlocking {
+        val created = repository.create(
+            "Save a private note",
+            TaskPlan(
+                summary = "Save a private note",
+                steps = listOf(
+                    PlanStep(
+                        id = "note-step",
+                        capability = CapabilityId.SAVE_LOCAL_NOTE,
+                        target = "private note",
+                        value = "This note must not be saved after emergency stop.",
+                        rationale = "Store the user's private note locally.",
+                        risk = RiskLevel.LOW
+                    )
+                ),
+                limitations = emptyList()
+            )
+        )
+        repository.approveStep(created.id, "note-step")
+
+        // Simulate the worker's preflight having already completed. The stop
+        // latch changes before the database transaction begins.
+        emergencyStopActive = true
+        val outcome = LocalDatabaseExecutionAdapter(repository)
+            .executeApproved(created.id, "note-step")
+
+        assertEquals(ApprovedLocalStepStatus.STOPPED, outcome.status)
+        assertTrue(database.noteDao().findAllForSync().isEmpty())
+        val unchanged = repository.get(created.id)!!
+        assertEquals(StepStatus.APPROVED, unchanged.plan.steps.single().status)
     }
 
     @Test

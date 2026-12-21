@@ -71,7 +71,13 @@ class TaskRepository(
     private val auditDao: AuditDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val database: RoomDatabase,
-    private val vault: KeystoreVault
+    private val vault: KeystoreVault,
+    /**
+     * Read the synchronous emergency-stop preference at the transaction boundary.
+     * A worker's earlier preflight check is not sufficient: the user may activate
+     * emergency stop between that check and this transaction.
+     */
+    private val emergencyStopPreference: () -> Boolean = { false }
 ) {
     fun observeTasks(): Flow<List<TaskRecord>> =
         taskDao.observeAll().map { entities ->
@@ -954,7 +960,11 @@ class TaskRepository(
 
         val savedStopLatch = settingsDao.find("emergency_stop_active")
             ?.let { vault.decrypt(it.encryptedValue) == "true" } ?: false
-        if (savedStopLatch) {
+        // This callback reads the synchronously committed SharedPreferences latch
+        // inside the same Room transaction that writes the note and its receipt.
+        // Fail closed if the preference store cannot be read.
+        val preferenceStopLatch = runCatching { emergencyStopPreference() }.getOrDefault(true)
+        if (savedStopLatch || preferenceStopLatch) {
             return@withTransaction ApprovedLocalStepResult(
                 ApprovedLocalStepStatus.STOPPED,
                 "Emergency stop is active. The local action was not started."

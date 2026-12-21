@@ -104,7 +104,13 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         database.auditDao(),
         database.syncMetadataDao(),
         database,
-        vault
+        vault,
+        emergencyStopPreference = {
+            application.getSharedPreferences(
+                "spacedrive_safety",
+                android.content.Context.MODE_PRIVATE
+            ).getBoolean("emergency_stop_active", false)
+        }
     )
     private val downloads = ModelDownloadManager(application)
     private val localModel = LiteRtLocalModelEngine(application)

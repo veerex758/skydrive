@@ -182,7 +182,13 @@ class ApprovedLocalStepWorker(
             database.auditDao(),
             database.syncMetadataDao(),
             database,
-            vault
+            vault,
+            emergencyStopPreference = {
+                applicationContext.getSharedPreferences(
+                    "spacedrive_safety",
+                    Context.MODE_PRIVATE
+                ).getBoolean("emergency_stop_active", false)
+            }
         )
     }
 
