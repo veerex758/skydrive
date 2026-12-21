@@ -64,9 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -194,15 +191,11 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Destination.values().filterNot { it == Destination.CODE }.forEach { destination ->
                     NavigationBarItem(
-                        modifier = Modifier
-                            .testTag("navigation-${destination.name.lowercase()}")
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = destination.label
-                            },
+                        modifier = Modifier,
                         selected = selected == destination.name,
                         onClick = { selected = destination.name },
                         icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label, modifier = Modifier.testTag("navigation-label-${destination.name.lowercase()}")) },
+                        label = { Text(destination.label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
