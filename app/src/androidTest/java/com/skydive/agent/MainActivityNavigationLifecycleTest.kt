@@ -61,7 +61,8 @@ class MainActivityNavigationLifecycleTest {
                 composeRule.onNodeWithText(label)
                     .performScrollTo()
                     .performClick()
-                composeRule.onNodeWithTag("assistant-request-input")
+                composeRule.onNodeWithTag("assistant-request-input", useUnmergedTree = true)
+                    .performScrollTo()
                     .assertTextEquals(prefix)
             }
 
