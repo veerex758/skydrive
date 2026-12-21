@@ -79,7 +79,7 @@ class LightweightTaskPlanner {
             }
             lower.startsWith("open https://") -> {
                 capability = CapabilityId.OPEN_WEB_LINK
-                val url = clean.substringAfter("open ").trim()
+                val url = clean.substring(5).trim()
                 val uri = java.net.URI(url)
                 require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.rawUserInfo == null) {
                     "Only valid HTTPS links are supported."
