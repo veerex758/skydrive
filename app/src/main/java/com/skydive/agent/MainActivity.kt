@@ -41,6 +41,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -127,18 +128,19 @@ private enum class Destination(val label: String, val icon: ImageVector) {
 private fun EmergencyStopBar(
     state: SpaceDriveUiState,
     onStop: () -> Unit,
-    onResume: () -> Unit
+    onResume: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when {
             !state.safetyReady -> {
                 Text(
                     state.safetyStatus,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -153,8 +155,19 @@ private fun EmergencyStopBar(
                 TextButton(onClick = onResume) { Text("Resume") }
             }
             else -> {
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onStop) { Text("Emergency stop") }
             }
+        }
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.testTag("navigation-item-settings")
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Settings"
+            )
         }
     }
 }
@@ -168,6 +181,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 .getBoolean("completed", false)
         )
     }
+    var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
     if (!onboardingComplete) {
         OnboardingScreen(
             onContinue = {
@@ -177,25 +191,33 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
             }
         )
     } else {
-    var selected by rememberSaveable { mutableStateOf(Destination.ASSISTANT.name) }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             EmergencyStopBar(
                 state = state,
                 onStop = viewModel::activateEmergencyStop,
-                onResume = viewModel::resumeOperations
+                onResume = viewModel::resumeOperations,
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
         },
         bottomBar = {
-            Box(
-                modifier = Modifier.fillMaxWidth().testTag("bottom-navigation-container")
+            NavigationBar(
+                modifier = Modifier.fillMaxWidth().testTag("bottom-navigation-container"),
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp
             ) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                Destination.values().filterNot { it == Destination.CODE }.forEach { destination ->
+                listOf(
+                    Destination.ASSISTANT,
+                    Destination.TASKS,
+                    Destination.MODELS,
+                    Destination.LIVE,
+                    Destination.ACTIVITY
+                ).forEach { destination ->
                     NavigationBarItem(
-                        modifier = Modifier.testTag("navigation-item-${destination.name.lowercase()}"),
+                        modifier = Modifier.testTag(
+                            "navigation-item-${destination.name.lowercase(Locale.ROOT)}"
+                        ),
                         selected = selected == destination.name,
                         onClick = { selected = destination.name },
                         icon = { Icon(destination.icon, contentDescription = destination.label) },
@@ -207,7 +229,6 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                         )
                     )
                 }
-            }
             }
         }
     ) { padding ->
