@@ -83,7 +83,7 @@ class AppDataBackupSeparateInstallationInstrumentedTest {
         )
         sourceDb.openHelper.writableDatabase.execSQL(
             "INSERT INTO audit_events(id, taskId, eventType, encryptedDetails, createdAt) VALUES(?, ?, ?, ?, ?)",
-            arrayOf("source-audit-only", null, "SOURCE_INSTALL_ONLY", sourceVault.encrypt("source-audit-private"), System.currentTimeMillis())
+            arrayOf<Any?>("source-audit-only", null, "SOURCE_INSTALL_ONLY", sourceVault.encrypt("source-audit-private"), System.currentTimeMillis())
         )
 
         // This database and alias represent another installation with its own local data/session.
