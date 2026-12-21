@@ -139,3 +139,24 @@ A task is complete only when code, tests and appropriate evidence exist.
 - [ ] Pass Airplane Mode local inference/fallback and network failure tests on the handset.
 - [ ] Verify a live paired-device request plus cloud revocation and rate-limit behavior against the intended deployed environment.
 - [ ] Validate at least one additional physical RAM/ABI tier before claiming broad device compatibility.
+
+
+## Phase 2 and Phase 3 engineering increment — current branch
+
+- [x] Avoid cloud readiness probes in Local only and Automatic-without-consent modes.
+- [x] Defer cloud readiness checks until local inference has failed on an Automatic local-first route.
+- [x] Add offline/no-consent/local-first/cloud-only fallback routing regression tests.
+- [x] Add Android fuel-gauge diagnostics for remaining energy, charge counter, current and charge status, with unsupported values marked unavailable.
+- [x] Keep fuel-gauge data caveats explicit; measurements are not app-only power attribution.
+- [x] Add a central descriptor registry for every declared capability, including risk, execution mode, approval, confirmation, background eligibility and verification mode.
+- [x] Bind executor dispatch to a short-lived permit derived from the persisted approved plan revision/hash and attempted step.
+- [x] Consume each execution permit once and bind it to its task ID.
+- [x] Split database-note and Android-intent execution into separate adapters; revalidate adapter input and preserve handoff semantics.
+- [x] Make approval, attempt, interruption and plan-step removal read/check/write/audit transitions atomic Room transactions.
+- [x] Add pure policy tests for registry coverage and action authorization; add Room instrumentation tests for concurrent state transitions and interruption recovery.
+- [ ] Successful CI for the exact new commit: cloud type-check, unit tests, Android instrumentation, lint, debug/release builds and One-Go acceptance.
+- [ ] Physical Infinix X6525D battery/energy, latency, RAM/PSS, thermal and sustained-run evidence.
+- [ ] Physical offline/Airplane Mode and every supported Android handoff acceptance.
+- [ ] Independent security review of persisted approval, one-use permit, adapter and process-death boundaries.
+
+This increment remains in the open draft PR. A green CI run will not by itself constitute physical-device acceptance, merge approval, production release or Play Store approval.

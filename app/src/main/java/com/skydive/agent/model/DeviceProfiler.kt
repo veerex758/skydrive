@@ -30,7 +30,14 @@ data class DeviceProfile(
     val freeStorageMb: Long,
     val thermalStatus: String,
     val batteryPercent: Int,
-    val acceleratorStatus: String
+    val acceleratorStatus: String,
+    // BatteryManager reports these only when the device fuel gauge supports them.
+    // -1 means unavailable; current may legitimately be negative while discharging.
+    val batteryEnergyNwh: Long = -1L,
+    val batteryChargeCounterUah: Long = -1L,
+    val batteryCurrentNowUa: Long = -1L,
+    val batteryCurrentAverageUa: Long = -1L,
+    val batteryStatus: String = "UNKNOWN"
 ) {
     fun asReport(): String {
         val selection = DeviceProfiler.runtimeSelection(this)
@@ -55,6 +62,12 @@ data class DeviceProfile(
             appendLine("Free app data storage: " + freeStorageMb + " MB")
             appendLine("Thermal status: " + thermalStatus)
             appendLine("Battery level: " + if (batteryPercent >= 0) "$batteryPercent%" else "unavailable")
+            appendLine("Battery remaining-energy gauge: " + if (batteryEnergyNwh >= 0L) batteryEnergyNwh.toString() + " nWh" else "unavailable")
+            appendLine("Battery charge counter: " + if (batteryChargeCounterUah >= 0L) batteryChargeCounterUah.toString() + " µAh" else "unavailable")
+            appendLine("Battery current now / average: " +
+                (batteryCurrentNowUa.takeIf { it != -1L }?.let { it.toString() + " µA" } ?: "unavailable") + " / " +
+                (batteryCurrentAverageUa.takeIf { it != -1L }?.let { it.toString() + " µA" } ?: "unavailable"))
+            appendLine("Battery charge status: " + batteryStatus)
             appendLine("Accelerators: " + acceleratorStatus)
             appendLine("Adaptive runtime tier: " + selection.tier.name)
             selection.contextTokens?.let { appendLine("Selected Qwen3 context: " + it + " tokens") }
@@ -86,6 +99,28 @@ object DeviceProfiler {
         val batteryManager = context.getSystemService(BatteryManager::class.java)
         val reportedBatteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val batteryPercent = reportedBatteryPercent.takeIf { it in 0..100 } ?: -1
+        fun longBatteryProperty(property: Int): Long =
+            runCatching { batteryManager.getLongProperty(property) }
+                .getOrNull()
+                ?.takeIf { it != Long.MIN_VALUE }
+                ?: -1L
+        val batteryEnergyNwh = longBatteryProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+            .takeIf { it >= 0L } ?: -1L
+        val batteryChargeCounterUah = longBatteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            .takeIf { it >= 0L } ?: -1L
+        val batteryCurrentNowUa = longBatteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val batteryCurrentAverageUa = longBatteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+        val batteryStatusCode = runCatching {
+            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS)
+        }.getOrNull() ?: Int.MIN_VALUE
+        val batteryStatus = when (batteryStatusCode) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "CHARGING"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "DISCHARGING"
+            BatteryManager.BATTERY_STATUS_FULL -> "FULL"
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "NOT_CHARGING"
+            BatteryManager.BATTERY_STATUS_UNKNOWN -> "UNKNOWN"
+            else -> "UNAVAILABLE"
+        }
         val powerManager = context.getSystemService(PowerManager::class.java)
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             when (powerManager.currentThermalStatus) {
@@ -135,6 +170,11 @@ object DeviceProfiler {
             freeStorageMb = storage / (1024 * 1024),
             thermalStatus = thermalStatus,
             batteryPercent = batteryPercent,
+            batteryEnergyNwh = batteryEnergyNwh,
+            batteryChargeCounterUah = batteryChargeCounterUah,
+            batteryCurrentNowUa = batteryCurrentNowUa,
+            batteryCurrentAverageUa = batteryCurrentAverageUa,
+            batteryStatus = batteryStatus,
             // LiteRT-LM is configured for CPU. Native hardware acceleration is not assumed.
             acceleratorStatus = "Not probed; LiteRT-LM is configured for CPU inference."
         )

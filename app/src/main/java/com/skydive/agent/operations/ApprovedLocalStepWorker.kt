@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.skydive.agent.actions.LocalDatabaseExecutionAdapter
 import com.skydive.agent.core.ApprovedLocalStepStatus
 import com.skydive.agent.core.TaskRepository
 import com.skydive.agent.data.KeystoreVault
@@ -91,7 +92,7 @@ class ApprovedLocalStepWorker(
                 )
             )
             val outcome = withContext(Dispatchers.IO) {
-                repository.executeApprovedLocalNote(taskId, stepId)
+                LocalDatabaseExecutionAdapter(repository).executeApproved(taskId, stepId)
             }
             when (outcome.status) {
                 ApprovedLocalStepStatus.COMPLETED,

@@ -8,7 +8,10 @@ object LocalBackgroundExecutionPolicy {
     const val MAX_NOTE_CHARS = 4_000
 
     fun isAllowed(capability: CapabilityId): Boolean =
-        capability == CapabilityId.SAVE_LOCAL_NOTE
+        CapabilityRegistry.find(capability)?.let { descriptor ->
+            descriptor.backgroundAllowed &&
+                descriptor.executionMode == CapabilityExecutionMode.LOCAL_DATABASE
+        } == true
 
     fun deterministicNoteId(taskId: String, stepId: String): String =
         "agent-note:$taskId:$stepId"

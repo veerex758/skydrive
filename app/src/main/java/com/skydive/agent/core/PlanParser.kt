@@ -128,8 +128,9 @@ object PlanParser {
         return text.substring(start, end + 1)
     }
 
-    private fun validateOperation(capability: CapabilityId, value: String?): ValidatedOperation =
-        when (capability) {
+    private fun validateOperation(capability: CapabilityId, value: String?): ValidatedOperation {
+        val descriptor = CapabilityRegistry.require(capability)
+        val operation = when (capability) {
             CapabilityId.OPEN_SETTINGS -> {
                 require(value == null) { "Android Settings does not accept a model-supplied target." }
                 ValidatedOperation("Android system settings", null, RiskLevel.LOW)
@@ -248,6 +249,11 @@ object PlanParser {
                 )
             }
         }
+        require(operation.risk == descriptor.risk) {
+            "The plan parser risk assignment does not match the capability registry."
+        }
+        return operation
+    }
 
     private fun parsePayload(value: String?, message: String): JSONObject {
         require(!value.isNullOrBlank() && value.length <= MAX_TEXT) { message }
@@ -457,10 +463,14 @@ object PlanParser {
             "A task limitation is outside the supported bounds."
         }
         plan.steps.forEach { step ->
+            val descriptor = CapabilityRegistry.require(step.capability)
             val validated = if (step.capability == CapabilityId.CREATE_CALENDAR_EVENT) {
                 validateArchivedCalendarEvent(step.value)
             } else {
                 validateOperation(step.capability, step.value)
+            }
+            require(step.risk == descriptor.risk) {
+                "A saved task risk does not match the capability registry."
             }
             require(step.value == validated.value && step.risk == validated.risk) {
                 "A task step contains an unsupported or non-canonical action payload."

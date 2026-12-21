@@ -593,10 +593,12 @@ class TaskRepository(
         stepId: String,
         status: StepStatus,
         message: String? = null
-    ): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    ): TaskRecord? = database.withTransaction {
+        // Serialize the read, transition check, state update and audit as one unit.
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         val validTransition = when (status) {
             StepStatus.APPROVED -> matchingStep.status == StepStatus.AWAITING_APPROVAL
             StepStatus.ATTEMPTED -> matchingStep.status == StepStatus.APPROVED
@@ -619,20 +621,18 @@ class TaskRepository(
         val updated = entity.copy(
             encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
             state = newState.name,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "STEP_STATUS_CHANGED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;status=${status.name};taskState=${newState.name}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "STEP_STATUS_CHANGED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";status=" + status.name + ";taskState=" + newState.name
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
     suspend fun confirmHandoffOutcome(taskId: String, stepId: String): TaskRecord? =
@@ -752,17 +752,18 @@ class TaskRepository(
         taskId: String,
         stepId: String,
         reason: String
-    ): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    ): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         if (current.state == TaskState.PAUSED && matchingStep.status == StepStatus.APPROVED) {
-            return current
+            return@withTransaction current
         }
         val nextStatus = when (matchingStep.status) {
             StepStatus.APPROVED -> StepStatus.AWAITING_APPROVAL
             StepStatus.ATTEMPTED -> StepStatus.UNKNOWN
-            else -> return current
+            else -> return@withTransaction current
         }
         val updatedPlan = current.plan.copy(
             steps = current.plan.steps.map { step ->
@@ -779,33 +780,32 @@ class TaskRepository(
             state = nextTaskState.name,
             approvedRevision = null,
             approvedPlanHash = null,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = if (nextStatus == StepStatus.UNKNOWN) {
-                        "STEP_INTERRUPTED_UNCERTAIN"
-                    } else {
-                        "STEP_APPROVAL_REVOKED"
-                    },
-                    taskId = taskId,
-                    details = "stepId=$stepId;status=${nextStatus.name};reason=${reason.take(240)}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = if (nextStatus == StepStatus.UNKNOWN) {
+                    "STEP_INTERRUPTED_UNCERTAIN"
+                } else {
+                    "STEP_APPROVAL_REVOKED"
+                },
+                taskId = taskId,
+                details = "stepId=" + stepId + ";status=" + nextStatus.name + ";reason=" + reason.take(240)
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
-    suspend fun removeStep(taskId: String, stepId: String): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    suspend fun removeStep(taskId: String, stepId: String): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
         require(current.state == TaskState.NEEDS_REVIEW) {
             "A plan can only be edited before any step has been approved."
         }
-        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId } ?: return null
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
         require(matchingStep.status == StepStatus.AWAITING_APPROVAL) {
             "Only an unapproved step can be removed. Rejected or attempted steps remain in task history."
         }
@@ -820,24 +820,24 @@ class TaskRepository(
             planRevision = current.planRevision + 1,
             approvedRevision = null,
             approvedPlanHash = null,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "PLAN_STEP_REMOVED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;revision=${current.planRevision + 1}"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "PLAN_STEP_REMOVED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";revision=" + (current.planRevision + 1)
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
-    suspend fun approveStep(taskId: String, stepId: String): TaskRecord? {
-        val entity = taskDao.findById(taskId) ?: return null
+    suspend fun approveStep(taskId: String, stepId: String): TaskRecord? = database.withTransaction {
+        // Approval is a read-check-write transaction: no stale plan can be approved
+        // between a planner update and the approval receipt being persisted.
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
         val current = entity.toDomain()
         require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
             "This task is not awaiting an approved step."
@@ -862,8 +862,8 @@ class TaskRepository(
         }
 
         val updatedPlan = current.plan.copy(
-            steps = current.plan.steps.map { step ->
-                if (step.id == stepId) step.copy(status = StepStatus.APPROVED) else step
+            steps = current.plan.steps.map { candidate ->
+                if (candidate.id == stepId) candidate.copy(status = StepStatus.APPROVED) else candidate
             }
         )
         val updated = entity.copy(
@@ -871,20 +871,18 @@ class TaskRepository(
             state = TaskState.APPROVED.name,
             approvedRevision = current.planRevision,
             approvedPlanHash = hash,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
         )
-        database.withTransaction {
-            taskDao.upsert(updated)
-            markSyncDirty("task", taskId)
-            auditDao.insert(
-                auditEvent(
-                    eventType = "STEP_APPROVED",
-                    taskId = taskId,
-                    details = "stepId=$stepId;revision=${current.planRevision};approvalHash=$hash"
-                )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "STEP_APPROVED",
+                taskId = taskId,
+                details = "stepId=" + stepId + ";revision=" + current.planRevision + ";approvalHash=" + hash
             )
-        }
-        return updated.toDomain()
+        )
+        updated.toDomain()
     }
 
     /**

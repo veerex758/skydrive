@@ -8,7 +8,7 @@
 | Local only | On-device model | Deterministic local planner; never cloud |
 | Cloud only | Cloud gateway with explicit opt-in | Clear failure; never silently use local inference |
 
-Cloud consent expires after 30 days. Connectivity must be Android-validated; a Wi-Fi connection without validated internet is treated as offline. Cloud planning receives only the current task request. Private local memory is not read or transmitted in Cloud only mode.
+Cloud consent expires after 30 days. Connectivity must be Android-validated; a Wi-Fi connection without validated internet is treated as offline. Cloud planning receives only the current task request. Private local memory is not read or transmitted in Cloud only mode. Local only and Automatic without current consent do not probe cloud configuration or network readiness. When a loaded local model is selected, cloud readiness is checked only after local inference fails and the user has opted into cloud fallback.
 
 ## Local inference lifecycle
 
@@ -32,9 +32,11 @@ The in-app three-prompt local benchmark measures:
 - App PSS before, during and after the run, sampled every 300 ms.
 - Minimum available physical RAM and before/after values.
 - Thermal state before, highest observed and after.
-- Battery percentage before and after.
+- Battery percentage before/after and sampled range.
+- Fuel-gauge remaining-energy counter (nWh), charge counter (µAh), instantaneous and average battery current (µA), plus charge/discharge status when the device exposes them.
+- Remaining-energy gauge decrease when both boundary samples report discharging; unsupported fuel-gauge properties are reported as unavailable.
 
-Battery percentage is a coarse gauge, not a direct energy measurement. Do not infer precise battery drain, peak native RSS or token throughput from these readings. Device-specific evidence must be captured on the target phone.
+The energy/current/charge values are device fuel-gauge readings. They are not isolated app power measurements and may be coarse, unsupported or affected by the phone's charging state. Do not infer precise app-only energy, peak native RSS or token throughput from these readings. Device-specific evidence must be captured on the target phone.
 
 ## Physical-device protocol
 
@@ -57,3 +59,10 @@ Still required before calling Phase 2 fully accepted:
 - Battery, thermal and sustained-run checks on the handset.
 - Cross-device validation across more than one physical RAM/ABI tier.
 - A real paired-device cloud request and cloud revocation/rate-limit checks against the intended deployed environment.
+
+
+## Phase 2 routing and battery telemetry hardening
+
+The planner now avoids cloud configuration and connectivity probes when Local only is selected or Automatic has no current cloud consent. A loaded local route does not make a cloud readiness request before local inference; consented cloud fallback is checked only after local inference fails. Offline and fallback paths have dedicated regression tests.
+
+Where supported by Android's BatteryManager, diagnostics also read remaining energy (nWh), charge counter (µAh), instantaneous/average current (µA) and battery status. Unsupported properties remain explicitly unavailable. The benchmark reports a remaining-energy gauge decrease only when both boundary samples indicate discharging; it does not claim app-only energy attribution.

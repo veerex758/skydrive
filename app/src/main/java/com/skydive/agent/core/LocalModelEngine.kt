@@ -32,6 +32,28 @@ data class ModelGeneration(
     val outputCharacters: Int
 )
 
+/** A bounded accumulator prevents an unexpectedly long stream exhausting app heap. */
+internal class BoundedModelOutputBuffer(
+    private val maximumCharacters: Int = 32_000
+) {
+    private val output = StringBuilder()
+
+    init {
+        require(maximumCharacters in 1..128_000)
+    }
+
+    val length: Int get() = output.length
+
+    fun append(chunk: String) {
+        require(chunk.length <= maximumCharacters - output.length) {
+            "Local model output exceeded the configured character safety limit."
+        }
+        output.append(chunk)
+    }
+
+    fun text(): String = output.toString().trim()
+}
+
 interface LocalModelEngine : Closeable {
     suspend fun load(modelFile: File, maxContextTokens: Int): Result<Long>
     suspend fun generate(systemPrompt: String, prompt: String): Result<ModelGeneration>
@@ -168,7 +190,7 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
         var completed = false
         val started = SystemClock.elapsedRealtime()
         var firstChunk: Long? = null
-        val output = StringBuilder()
+        val output = BoundedModelOutputBuffer()
 
         try {
             conversation = loadedEngine.createConversation(
@@ -194,7 +216,7 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
             val elapsed = SystemClock.elapsedRealtime() - started
             Result.success(
                 ModelGeneration(
-                    text = output.toString().trim(),
+                    text = output.text(),
                     firstChunkLatencyMs = firstChunk,
                     totalLatencyMs = elapsed,
                     outputCharacters = output.length
@@ -207,6 +229,23 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
         } catch (cancelled: CancellationException) {
             // Preserve structured cancellation so a user pressing Stop cancels the task.
             throw cancelled
+        } catch (memory: OutOfMemoryError) {
+            // A failed generation must not leave a potentially unstable native
+            // engine marked as ready. Release the conversation first, then its engine.
+            conversation?.let { failedConversation ->
+                if (activeConversation === failedConversation) activeConversation = null
+                runCatching { failedConversation.cancelProcess() }
+                runCatching { failedConversation.close() }
+            }
+            conversation = null
+            engine = null
+            runCatching { loadedEngine.close() }
+            Result.failure(
+                IllegalStateException(
+                    "The local model ran out of memory during generation. It was unloaded; lightweight mode remains available.",
+                    memory
+                )
+            )
         } catch (exception: Exception) {
             Result.failure(exception)
         } finally {

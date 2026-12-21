@@ -1,6 +1,6 @@
 package com.skydive.agent
 
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,11 +34,11 @@ class MainActivityNavigationLifecycleTest {
         composeRule.waitForIdle()
 
         // Verify every primary destination is rendered and actually selectable.
-        composeRule.onNodeWithTag("bottom-navigation-container").assertExists()
+        composeRule.onNodeWithTag("bottom-navigation-container").assertIsDisplayed()
         composeRule.onNodeWithTag("navigation-item-assistant").assertIsSelected()
         listOf("tasks", "models", "live", "activity").forEach { destination ->
             composeRule.onNodeWithTag("navigation-item-$destination")
-                .assertExists()
+                .assertIsDisplayed()
                 .performClick()
                 .assertIsSelected()
         }
@@ -53,14 +53,14 @@ class MainActivityNavigationLifecycleTest {
             useUnmergedTree = true
         ).assertHasClickAction().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Settings and privacy").assertExists()
-        composeRule.onNodeWithText("Review permissions").assertExists()
+        composeRule.onNodeWithText("Settings and privacy").assertIsDisplayed()
+        composeRule.onNodeWithText("Review permissions").assertIsDisplayed()
 
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
         // The selected destination must be restored, not reset to Assistant.
-        composeRule.onNodeWithText("Settings and privacy").assertExists()
-        composeRule.onNodeWithText("Review permissions").assertExists()
+        composeRule.onNodeWithText("Settings and privacy").assertIsDisplayed()
+        composeRule.onNodeWithText("Review permissions").assertIsDisplayed()
     }
 }

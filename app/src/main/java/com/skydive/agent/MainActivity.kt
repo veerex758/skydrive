@@ -73,6 +73,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.skydive.agent.core.AuditEvent
 import com.skydive.agent.core.AiRoutingMode
 import com.skydive.agent.core.CapabilityId
+import com.skydive.agent.core.CapabilityRegistry
 import com.skydive.agent.core.PlanParser
 import com.skydive.agent.core.MemoryCategory
 import com.skydive.agent.core.PlanStep
@@ -623,7 +624,7 @@ private fun TaskCard(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    if (step.risk == RiskLevel.MEDIUM) confirmStep = step
+                                    if (CapabilityRegistry.require(step.capability).requiresCapabilityConfirmation) confirmStep = step
                                     else onApprove(task.id, step.id)
                                 },
                                 enabled = readiness == StepReadiness.READY &&
