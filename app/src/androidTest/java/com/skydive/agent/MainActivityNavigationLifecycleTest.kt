@@ -1,6 +1,7 @@
 package com.skydive.agent
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +30,7 @@ class MainActivityNavigationLifecycleTest {
         // NavigationBarItem's icon has an explicit accessibility content
         // description in MainActivity. Target that exposed semantic instead
         // of assuming its visual label is present in the merged tree.
-        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.onNodeWithTag("navigation-settings", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
