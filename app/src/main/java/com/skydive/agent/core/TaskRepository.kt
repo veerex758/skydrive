@@ -600,7 +600,9 @@ class TaskRepository(
         val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
             ?: return@withTransaction null
         val validTransition = when (status) {
-            StepStatus.APPROVED -> matchingStep.status == StepStatus.AWAITING_APPROVAL
+            // Approval has its own transaction because it must persist the exact
+            // current plan revision and canonical hash with the approved step.
+            StepStatus.APPROVED -> false
             StepStatus.ATTEMPTED -> matchingStep.status == StepStatus.APPROVED
             StepStatus.VERIFIED,
             StepStatus.HANDOFF_OPENED,

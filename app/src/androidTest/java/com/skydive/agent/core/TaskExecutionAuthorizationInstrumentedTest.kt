@@ -106,7 +106,27 @@ class TaskExecutionAuthorizationInstrumentedTest {
         assertFalse(ActionAuthorizationPolicy.consume(created.id, attempted.plan.steps.single(), permit))
     }
 
+
     @Test
+    fun genericStatusSetterCannotCreateApprovalWithoutRevisionReceipt() = runBlocking {
+        val created = repository.create("Open Android settings", settingsPlan())
+
+        val result = runCatching {
+            repository.setStepStatus(
+                created.id,
+                "settings-step",
+                StepStatus.APPROVED,
+                "Attempted to bypass the approval transaction."
+            )
+        }
+
+        assertTrue(result.isFailure)
+        val unchanged = repository.get(created.id)!!
+        assertEquals(StepStatus.AWAITING_APPROVAL, unchanged.plan.steps.single().status)
+        assertEquals(null, unchanged.approvedRevision)
+        assertEquals(null, unchanged.approvedPlanHash)
+    }
+\n    @Test
     fun processInterruptionMakesAttemptUnknownAndRevokesExecutionAuthorization() = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
         repository.approveStep(created.id, "settings-step")

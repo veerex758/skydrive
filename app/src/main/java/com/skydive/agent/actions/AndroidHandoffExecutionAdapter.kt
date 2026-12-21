@@ -142,6 +142,20 @@ class AndroidHandoffExecutionAdapter(context: Context) : CapabilityExecutionAdap
     private suspend fun openIntent(intent: Intent, message: String): ActionExecutionResult =
         withContext(Dispatchers.Main) {
             try {
+                // The emergency stop is synchronously committed to this
+                // SharedPreferences latch on the UI thread. Checking it here,
+                // immediately before startActivity on the same dispatcher,
+                // closes the gap between permit issuance and external handoff.
+                val stopActive = appContext.getSharedPreferences(
+                    "spacedrive_safety",
+                    Context.MODE_PRIVATE
+                ).getBoolean("emergency_stop_active", false)
+                if (stopActive) {
+                    return@withContext ActionExecutionResult(
+                        StepStatus.FAILED,
+                        "Emergency stop is active; the Android handoff was blocked."
+                    )
+                }
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 appContext.startActivity(intent)
                 ActionExecutionResult(StepStatus.HANDOFF_OPENED, message)

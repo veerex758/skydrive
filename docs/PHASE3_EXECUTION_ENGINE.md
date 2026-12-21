@@ -33,7 +33,7 @@ The Android adapter does not implement arbitrary taps, Accessibility automation,
 ### Verification and recovery
 Local database work can return a local receipt within its transaction. External handoffs require the user to confirm the result in the destination app and then in SpaceDrive. A handoff by itself never completes the parent task.
 
-Approval, attempt, completion and interruption transitions now perform the database read, state validation, write, sync metadata and audit record inside one Room transaction. This prevents concurrent UI/worker requests from both committing the same state transition.
+Approval, attempt, completion and interruption transitions now perform the database read, state validation, write, sync metadata and audit record inside one Room transaction. Generic status updates cannot create an APPROVED state; only the dedicated approval transaction can write the plan revision/hash receipt. The Android handoff adapter checks the synchronously persisted emergency-stop preference again on the main dispatcher immediately before calling startActivity. This prevents an approval bypass and narrows the stop/dispatch race.
 
 Recovery remains conservative:
 - An approved but unattempted step returns to review.
@@ -48,6 +48,7 @@ Recovery remains conservative:
 - Medium-risk confirmation metadata matches the risk registry.
 - Only attempted, dependency-ready steps with a current approval receipt can receive a permit.
 - Permits are task-bound, short-lived and one-use.
+- Generic status changes cannot mark a step APPROVED without persisting its current plan revision/hash receipt; Android handoffs re-check the immediate emergency-stop latch at dispatch.
 - Stale revisions, changed plan hashes, emergency stop, pending steps and uncertain steps are rejected.
 - Local-only and consent-disabled Automatic routing do not even probe cloud readiness.
 - A healthy local route avoids cloud readiness probes.
