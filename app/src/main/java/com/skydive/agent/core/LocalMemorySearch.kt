@@ -125,8 +125,12 @@ object LocalMemorySearch {
     private fun excerpt(content: String, terms: List<String>): String {
         val clean = content.replace(Regex("\\s+"), " ").trim()
         if (clean.length <= 420) return clean
-        val lower = normalize(clean)
-        val firstMatch = terms.map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: 0
+        // Use offsets from the original string when slicing it. NFKC can expand
+        // compatibility characters, so normalized-string indexes are not valid
+        // UTF-16 offsets into the original note.
+        val firstMatch = terms.map { clean.indexOf(it, ignoreCase = true) }
+            .filter { it >= 0 }
+            .minOrNull() ?: 0
         val start = (firstMatch - 120).coerceAtLeast(0)
         val end = (start + 420).coerceAtMost(clean.length)
         return (if (start > 0) "…" else "") + clean.substring(start, end) +

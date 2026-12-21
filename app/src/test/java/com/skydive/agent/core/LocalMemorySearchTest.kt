@@ -50,6 +50,18 @@ class LocalMemorySearchTest {
     }
 
     @Test
+    fun excerptUsesOriginalOffsetsWhenNfkcExpandsCompatibilityCharacters() {
+        val content = "ﬃ".repeat(400) + " target " + "z".repeat(500)
+        val hit = LocalMemorySearch.search(
+            "target",
+            listOf(LocalMemoryRecord("unicode", "note", "Long Unicode note", content, 1))
+        ).single()
+
+        assertTrue(hit.excerpt.contains("target"))
+        assertTrue(hit.excerpt.length <= 422)
+    }
+
+    @Test
     fun repeatedTermFrequencyIsBoundedAndRareMatchingTermsStillCount() {
         val records = listOf(
             LocalMemoryRecord("repeated", "note", "General", ("common ".repeat(200)) + " unrelated detail", 1),
