@@ -1,12 +1,9 @@
 package com.skydive.agent
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -30,11 +27,8 @@ class MainActivityNavigationLifecycleTest {
 
         composeRule.onNodeWithText("Continue to SpaceDrive").performClick()
         composeRule.waitForIdle()
-        // The bottom navigation container is outside Material 3's merged item
-        // semantics. Tap the centre of its sixth equal-width item (Settings).
-        composeRule.onNodeWithTag("bottom-navigation-container").performTouchInput {
-            click(Offset(size.width * 11f / 12f, size.height * 0.5f))
-        }
+        composeRule.onNodeWithTag("navigation-settings").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Settings and privacy").assertExists()
         composeRule.onNodeWithText("Review permissions").assertExists()
 
