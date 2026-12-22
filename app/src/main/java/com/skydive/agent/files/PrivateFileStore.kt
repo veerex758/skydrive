@@ -115,7 +115,15 @@ object PrivateFileStore {
             canonicalSource.isFile &&
                 canonicalSource.path.startsWith(cacheRoot.path + File.separator)
         ) { "Only a completed temporary file inside SpaceDrive's cache can be imported this way." }
-        return storePlaintextFile(context, canonicalSource, bucket, sanitizeFileName(rawName))
+        val entry = storePlaintextFile(context, canonicalSource, bucket, sanitizeFileName(rawName))
+        // The caller transfers ownership of this completed cache staging file.
+        // Remove the plaintext source as soon as the authenticated encrypted copy
+        // has been committed to the managed bucket.
+        if (canonicalSource.exists() && !canonicalSource.delete()) {
+            runCatching { delete(context, bucket, entry.name) }
+            throw IOException("The temporary plaintext file could not be removed after encryption.")
+        }
+        return entry
     }
 
     fun search(context: Context, query: String): List<PrivateFileEntry> {
