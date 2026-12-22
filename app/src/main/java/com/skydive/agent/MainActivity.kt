@@ -87,6 +87,7 @@ import com.skydive.agent.core.SpaceDriveUiState
 import com.skydive.agent.core.SpaceDriveViewModel
 import com.skydive.agent.core.StepStatus
 import com.skydive.agent.core.TaskDependencyPolicy
+import com.skydive.agent.core.TaskApprovalPolicy
 import com.skydive.agent.core.StepReadiness
 import com.skydive.agent.core.TaskRecord
 import com.skydive.agent.core.TaskPausePolicy
@@ -513,6 +514,7 @@ private fun TaskCard(
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
     var confirmHandoff by remember { mutableStateOf<PlanStep?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val canChangePendingSteps = TaskApprovalPolicy.canChangePendingSteps(task.plan.steps)
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -627,6 +629,13 @@ private fun TaskCard(
 
                     if (step.status == StepStatus.AWAITING_APPROVAL) {
                         val readiness = TaskDependencyPolicy.readiness(task.plan, step.id)
+                        if (!canChangePendingSteps) {
+                            Text(
+                                "Resolve the active, attempted or external handoff step before approving, rejecting or editing another step.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -634,12 +643,14 @@ private fun TaskCard(
                                     else onApprove(task.id, step.id)
                                 },
                                 enabled = readiness == StepReadiness.READY &&
+                                    canChangePendingSteps &&
                                     task.state.name in setOf("NEEDS_REVIEW", "APPROVED"),
                                 modifier = Modifier.weight(1f)
                             ) { Text(approvalLabel(step)) }
                             OutlinedButton(
                                 onClick = { onReject(task.id, step.id) },
-                                enabled = task.state.name in setOf("NEEDS_REVIEW", "APPROVED")
+                                enabled = canChangePendingSteps &&
+                                    task.state.name in setOf("NEEDS_REVIEW", "APPROVED")
                             ) {
                                 Text("Reject")
                             }
