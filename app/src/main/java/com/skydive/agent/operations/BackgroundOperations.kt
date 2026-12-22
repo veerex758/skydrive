@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 object BackgroundOperations {
     const val DEVICE_DIAGNOSTICS_NAME = "spacedrive-device-diagnostics"
     const val SPACEDRIVE_OPERATION_TAG = "spacedrive-managed-operation"
+    private const val LOCAL_NOTE_WORK_PREFIX = "spacedrive-local-note:"
 
     fun enqueueDeviceDiagnostics(context: Context) {
         val request = OneTimeWorkRequestBuilder<DeviceDiagnosticsWorker>()
@@ -81,10 +82,20 @@ object BackgroundOperations {
             .asSequence()
             .filter { it.state in activeStates }
             .mapNotNull { workInfo ->
-                val taskId = workInfo.inputData.getString(ApprovedLocalStepWorker.KEY_TASK_ID)
-                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val stepId = workInfo.inputData.getString(ApprovedLocalStepWorker.KEY_STEP_ID)
-                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                // WorkInfo deliberately omits the original request inputData. The
+                // exact unique work name is also attached as a tag, so recovery can
+                // reconstruct only the task/step identity without guessing.
+                val workName = workInfo.tags.firstOrNull {
+                    it.startsWith(LOCAL_NOTE_WORK_PREFIX)
+                } ?: return@mapNotNull null
+                val identity = workName.removePrefix(LOCAL_NOTE_WORK_PREFIX)
+                val separator = identity.indexOf(':')
+                if (separator <= 0 || separator == identity.lastIndex) {
+                    return@mapNotNull null
+                }
+                val taskId = identity.substring(0, separator)
+                val stepId = identity.substring(separator + 1)
+                if (taskId.length > 80 || stepId.length > 80) return@mapNotNull null
                 taskId to stepId
             }
             .toSet()
