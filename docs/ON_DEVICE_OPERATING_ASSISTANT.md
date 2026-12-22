@@ -46,7 +46,7 @@ An integration being configured or connected does not mean the assistant can use
 
 ## Runtime and safety architecture
 
-- **Local-first inference:** prefer the model resident on the device. A deterministic offline planner is a narrow fallback, not a pretend generative model. Cloud planning remains opt-in and must not receive local notes, task history, credentials, files, notifications or screen contents.
+- **Selectable cloud session:** local inference is the default preference, but Cloud Session is a complete standalone route. After the user pairs the phone, grants cloud-AI consent and selects Cloud Session, planning runs through the HTTPS gateway even when no local model is downloaded or loaded. No model download, import, installation or local native initialization may be required for a cloud session. Cloud planning must not receive local notes, task history, credentials, files, notifications or screen contents. A deterministic offline planner is a narrow fallback, not a pretend generative model.
 - **One execution gateway:** all planned actions pass through schema validation, capability allowlisting, authorization policy, operation-specific confirmation and the approved executor.
 - **Persistent task state:** store the task request, plan revision, approval hash, step status, attempts and audit trail. Process death must not erase uncertainty. Only one unresolved step may own a task approval at a time; approving, rejecting or editing other steps is blocked until that step or external handoff is resolved.
 - **No blind retries:** a step that may have reached an external app or side effect becomes uncertain and requires user review. The user may explicitly resolve it as completed or not completed after checking the target app. A completed outcome is recorded as verified; a not-completed outcome is recorded as failed and any future attempt requires a new task and new approval. Neither resolution replays the old action. The currently supported background action is a bounded encrypted local-note write; its note, verified receipt, task status and audit record commit in one Room transaction with a deterministic receipt ID.
@@ -76,3 +76,8 @@ The following are not claimed complete: unrestricted phone control, arbitrary UI
 9. Integrations remain secondary and cannot bypass the assistant's execution gateway.
 10. Validate the Android assistant-role prompt, default-assistant gesture, session UI dismissal and return-to-app flow on supported Android 10+ devices; OEM behavior can differ.
 11. CI, emulator coverage and physical-device coverage are reported separately. A green emulator build is not proof of handset compatibility.
+
+
+## Cloud Session acceptance gate
+
+A clean-install user must be able to install SpaceDrive, pair the phone with a one-time cloud pairing code, explicitly enable Cloud AI consent, select **Cloud Session**, and prepare an AI task plan over a validated internet connection without downloading, importing, installing or loading a local model. The assistant home must visibly report that Cloud Session is ready and describe the local model as optional. If the gateway is unavailable or consent is missing/expired, SpaceDrive must explain the blocker and must not silently switch a Cloud Session request to local inference.
