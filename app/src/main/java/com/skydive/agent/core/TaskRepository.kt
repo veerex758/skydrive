@@ -1341,9 +1341,13 @@ class TaskRepository(
                     pendingLocalSteps = pendingLocalSteps,
                     taskId = current.id
                 ) ?: return@forEach
-                val approvalStillActive = recovered.plan.steps.any {
+                val approvedBeforeRecovery = current.plan.steps.count {
                     it.status == StepStatus.APPROVED
                 }
+                val approvedAfterRecovery = recovered.plan.steps.count {
+                    it.status == StepStatus.APPROVED
+                }
+                val approvalStillActive = approvedAfterRecovery > 0
                 val now = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
                 taskDao.upsert(
                     entity.copy(
@@ -1360,7 +1364,9 @@ class TaskRepository(
                         eventType = "TASK_RECOVERED_AFTER_RESTART",
                         taskId = entity.id,
                         details = "state=" + recovered.state.name +
-                            ";approvedStepsReturnedToReview=true;attemptedStepsRequiresVerification=" +
+                            ";approvedStepsPreservedForWorkManager=" + approvedAfterRecovery +
+                            ";approvedStepsReturnedToReview=" + (approvedBeforeRecovery - approvedAfterRecovery) +
+                            ";attemptedStepsRequireVerification=" +
                             recovered.plan.steps.any { it.status == StepStatus.UNKNOWN }
                     )
                 )
