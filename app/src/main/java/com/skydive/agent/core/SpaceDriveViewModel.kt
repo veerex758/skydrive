@@ -150,6 +150,15 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             try {
                 val stopped = withContext(Dispatchers.IO) {
+                    // WorkManager is the durable owner of approved local-note
+                    // operations. Reconcile its active request IDs before revoking
+                    // approvals left by process death. If the WorkManager snapshot
+                    // cannot be read, fail safe by treating every approval as stale.
+                    val pendingLocalSteps = runCatching {
+                        BackgroundOperations.pendingApprovedLocalSteps(getApplication<Application>())
+                    }.getOrDefault(emptySet())
+                    repository.markInterruptedTasks(pendingLocalSteps)
+
                     val encryptedLatch = repository.loadSetting("emergency_stop_active") == "true"
                     val localLatch = getApplication<Application>().getSharedPreferences(
                         "spacedrive_safety",
@@ -165,7 +174,7 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                         safetyStatus = if (stopped) {
                             "Emergency stop is active. No new agent, model or background operations can start."
                         } else {
-                            "Safety state verified. Operations are permission-gated and user-approved."
+                            "Startup recovery completed. Active approved local work was reconciled with WorkManager; interrupted actions require review."
                         }
                     )
                 }
@@ -175,13 +184,12 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(
                         safetyReady = false,
                         emergencyStopActive = true,
-                        safetyStatus = "Safety state could not be verified. SpaceDrive is locked until the local safety store is readable."
+                        safetyStatus = "Startup recovery or the saved safety state could not be verified. SpaceDrive is locked until the local store is readable."
                     )
                 }
             }
         }
         viewModelScope.launch {
-            repository.markInterruptedTasks()
             repository.observeTasks().collect { tasks ->
                 _uiState.update { it.copy(tasks = tasks) }
             }
