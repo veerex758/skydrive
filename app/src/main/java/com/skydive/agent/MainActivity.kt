@@ -337,6 +337,10 @@ private fun OnboardingScreen(onContinue: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
+
         BrandHeader()
         PageHeading(
             "WELCOME",
@@ -400,10 +404,6 @@ private fun AssistantScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
-            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
-                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
 
         StatusPanel(
             if (cloudSessionReady) "Cloud Session is ready"
