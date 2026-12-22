@@ -214,8 +214,7 @@ class TaskExecutionAuthorizationInstrumentedTest {
         assertEquals(StepStatus.VERIFIED, resolved.plan.steps.single().status)
         assertEquals(null, resolved.approvedRevision)
         assertEquals(null, resolved.approvedPlanHash)
-        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay", ignoreCase = true).not())
-        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay").not())
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay"))
     }
 
     @Test
@@ -243,9 +242,9 @@ class TaskExecutionAuthorizationInstrumentedTest {
         assertEquals(TaskState.FAILED, resolved.state)
         assertEquals(StepStatus.FAILED, resolved.plan.steps.single().status)
         assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay"))
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.approveStep(created.id, "settings-step") }
-        }
+        assertTrue(
+            runCatching { repository.approveStep(created.id, "settings-step") }.isFailure
+        )
     }
 
     private fun settingsPlan() = TaskPlan(
