@@ -259,6 +259,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onRemove = viewModel::removeStep,
                 onDelete = viewModel::deleteTask,
                 onConfirmHandoff = viewModel::confirmHandoffOutcome,
+                onResolveUncertain = viewModel::resolveUncertainStep,
                 onPause = viewModel::pauseTask,
                 onResume = viewModel::resumeTask
             )
@@ -472,6 +473,7 @@ private fun TasksScreen(
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onConfirmHandoff: (String, String) -> Unit,
+    onResolveUncertain: (String, String, Boolean) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit
 ) {
@@ -492,6 +494,7 @@ private fun TasksScreen(
                     onRemove,
                     onDelete,
                     onConfirmHandoff,
+                    onResolveUncertain,
                     onPause,
                     onResume
                 )
@@ -508,11 +511,13 @@ private fun TaskCard(
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onConfirmHandoff: (String, String) -> Unit,
+    onResolveUncertain: (String, String, Boolean) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit
 ) {
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
     var confirmHandoff by remember { mutableStateOf<PlanStep?>(null) }
+    var confirmUncertain by remember { mutableStateOf<PlanStep?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val canChangePendingSteps = TaskApprovalPolicy.canChangePendingSteps(task.plan.steps)
 
@@ -687,6 +692,15 @@ private fun TaskCard(
                         TextButton(onClick = { confirmHandoff = step }) {
                             Text("Review and confirm outcome")
                         }
+                    } else if (step.status == StepStatus.UNKNOWN) {
+                        Text(
+                            "SpaceDrive stopped before recording the outcome. It will not repeat this action. Check the target app before resolving it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        TextButton(onClick = { confirmUncertain = step }) {
+                            Text("Resolve interrupted action")
+                        }
                     } else if (step.status == StepStatus.APPROVED && task.state.name == "PAUSED") {
                         Text(
                             "Approved but not started. This local operation is paused and will run only after you resume.",
@@ -737,6 +751,33 @@ private fun TaskCard(
             },
             dismissButton = {
                 TextButton(onClick = { confirmStep = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    confirmUncertain?.let { step ->
+        AlertDialog(
+            onDismissRequest = { confirmUncertain = null },
+            title = { Text("Resolve interrupted action") },
+            text = {
+                Text(
+                    "Check the target app or device first. SpaceDrive cannot inspect it or determine whether the action happened. Your choice is saved in the task history. Neither choice will replay the action. If it did not complete, create a new task and review a fresh plan rather than retrying this step."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmUncertain = null
+                    onResolveUncertain(task.id, step.id, true)
+                }) { Text("I confirmed it completed") }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = {
+                        confirmUncertain = null
+                        onResolveUncertain(task.id, step.id, false)
+                    }) { Text("I confirmed it did not complete") }
+                    TextButton(onClick = { confirmUncertain = null }) { Text("Cancel") }
+                }
             }
         )
     }
