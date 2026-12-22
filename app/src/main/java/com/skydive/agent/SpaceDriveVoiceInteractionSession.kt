@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 
 /**
  * A small, visible assistant surface for Android system invocation.
@@ -17,20 +16,20 @@ import androidx.core.content.ContextCompat
  * The user deliberately chooses to continue into the app before starting
  * microphone capture. This session does not request audio or assist content.
  */
-class SpaceDriveVoiceInteractionSession(context: Context) : VoiceInteractionSession(context) {
+class SpaceDriveVoiceInteractionSession(private val appContext: Context) : VoiceInteractionSession(appContext) {
 
     override fun onCreateContentView(): View {
-        val density = context.resources.displayMetrics.density
+        val density = appContext.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
 
-        val root = LinearLayout(context).apply {
+        val root = LinearLayout(appContext).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(24), dp(24), dp(20))
             setBackgroundColor(0xFF071321.toInt())
         }
 
-        val title = TextView(context).apply {
+        val title = TextView(appContext).apply {
             text = "SpaceDrive"
             textSize = 24f
             setTextColor(0xFFEAF3FF.toInt())
@@ -60,16 +59,19 @@ class SpaceDriveVoiceInteractionSession(context: Context) : VoiceInteractionSess
             )
         )
 
-        val openButton = Button(context).apply {
+        val openButton = Button(appContext).apply {
             text = "Open SpaceDrive"
             contentDescription = "Open SpaceDrive to start a visible assistant session"
             setOnClickListener {
-                val launch = Intent(context, MainActivity::class.java).apply {
+                val launch = Intent(appContext, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
-                runCatching { startVoiceActivity(launch) }
-                    .onFailure { context.startActivity(launch) }
-                finish()
+                val launched = runCatching { startVoiceActivity(launch) }.isSuccess
+                if (launched) {
+                    finish()
+                } else {
+                    message.text = "SpaceDrive could not open. You can use the app icon or Quick Settings tile."
+                }
             }
         }
         root.addView(
