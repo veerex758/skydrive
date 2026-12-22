@@ -695,8 +695,9 @@ class TaskRepository(
             auditEvent(
                 eventType = "UNCERTAIN_STEP_USER_RESOLVED",
                 taskId = taskId,
-                details = "stepId=$stepId;outcome=" + if (completed) "COMPLETED" else "NOT_COMPLETED" +
-                    ";taskState=" + nextState.name + ";replayed=false"
+                details = "stepId=$stepId;outcome=" +
+                    (if (completed) "COMPLETED" else "NOT_COMPLETED") +
+                    ";taskState=" + nextState.name + ";replayed=false
             )
         )
         updated.toDomain()
