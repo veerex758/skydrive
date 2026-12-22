@@ -21,7 +21,7 @@ class SpaceDriveNoCaptureRecognitionService : RecognitionService() {
 
     override fun onStopListening(listener: Callback) {
         runCatching {
-            listener.error(SpeechRecognizer.ERROR_NOT_SUPPORTED)
+            listener.error(SpeechRecognizer.ERROR_CLIENT)
         }
     }
 
