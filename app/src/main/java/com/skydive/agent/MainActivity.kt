@@ -337,10 +337,6 @@ private fun OnboardingScreen(onContinue: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
-            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
-                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
-
         BrandHeader()
         PageHeading(
             "WELCOME",
@@ -383,6 +379,10 @@ private fun AssistantScreen(
     onOpenModels: () -> Unit
 ) {
     var request by rememberSaveable { mutableStateOf("") }
+
+        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
