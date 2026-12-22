@@ -90,7 +90,7 @@ fun SpaceDriveDashboard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("SPACEDRIVE", color = SpaceText, fontWeight = FontWeight.Bold)
-                Text("PERSONAL AI WORKSPACE", color = SpaceMuted, style = MaterialTheme.typography.labelSmall)
+                Text("ON-DEVICE OPERATING ASSISTANT", color = SpaceMuted, style = MaterialTheme.typography.labelSmall)
             }
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (state.modelLoaded) Color(0xFF47D7A0) else SpaceBlue))
             Spacer(Modifier.width(6.dp))
@@ -107,7 +107,7 @@ fun SpaceDriveDashboard(
 
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("Hello. I'm SpaceDrive.", color = SpaceText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Your devices. Your intelligence. Your control.", color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
+            Text("Private intelligence for the phone in your hand.", color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
         }
 
         Card(
@@ -261,7 +261,7 @@ fun SpaceDriveDashboard(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Workspace", color = SpaceText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Assistant controls", color = SpaceText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text("Open", color = SpaceCyan, style = MaterialTheme.typography.labelMedium)
                 }
                 DashboardLink("Code workspace", "Write and execute approved code in an isolated runner", "›", onOpenCode)
@@ -272,17 +272,6 @@ fun SpaceDriveDashboard(
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = SpacePanel)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Connected services", color = SpaceText, fontWeight = FontWeight.SemiBold)
-                Text("No third-party integrations are presented as connected here. Manage the currently available cloud and device connection settings in Control Centre.", color = SpaceMuted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onOpenSettings) { Text("Manage connections") }
-            }
-        }
         Text(
             "PRIVATE BY DESIGN  •  ACTIONS REQUIRE YOUR APPROVAL",
             color = SpaceMuted, style = MaterialTheme.typography.labelSmall,
