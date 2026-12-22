@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.skydive.agent.actions.LocalDatabaseExecutionAdapter
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.SpaceDriveDatabase
+import com.skydive.agent.operations.ApprovedLocalStepPauseDecision
+import com.skydive.agent.operations.ApprovedLocalStepPausePolicy
 import java.security.KeyStore
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,50 @@ class TaskExecutionAuthorizationInstrumentedTest {
                 }
             }
         }
+    }
+
+
+    @Test
+    fun workerRetryAfterRoomCommitVerifiesReceiptWithoutInsertingAnotherNote(): Unit = runBlocking {
+        val plan = TaskPlan(
+            summary = "Save an encrypted private note",
+            steps = listOf(
+                PlanStep(
+                    id = "note-step",
+                    capability = CapabilityId.SAVE_LOCAL_NOTE,
+                    target = "Private note",
+                    value = "A receipt must make this operation idempotent.",
+                    rationale = "Save the exact user-approved note.",
+                    risk = RiskLevel.LOW
+                )
+            ),
+            limitations = emptyList()
+        )
+        val created = repository.create("Save an encrypted private note", plan)
+        repository.approveStep(created.id, "note-step")
+
+        // Simulate the database commit completing immediately before Android
+        // kills the worker, before WorkManager can record Result.success().
+        val first = LocalDatabaseExecutionAdapter(repository)
+            .executeApproved(created.id, "note-step")
+        assertEquals(ApprovedLocalStepStatus.COMPLETED, first.status)
+
+        val committed = repository.get(created.id)!!
+        val committedStep = committed.plan.steps.single()
+        assertEquals(TaskState.COMPLETED, committed.state)
+        assertEquals(StepStatus.VERIFIED, committedStep.status)
+        assertEquals(
+            ApprovedLocalStepPauseDecision.ALREADY_COMPLETED,
+            ApprovedLocalStepPausePolicy.evaluate(committed.state, committedStep.status)
+        )
+
+        // A restarted WorkManager worker validates the deterministic receipt and
+        // reports success, rather than repeating the insert.
+        val retry = LocalDatabaseExecutionAdapter(repository)
+            .executeApproved(created.id, "note-step")
+        assertEquals(ApprovedLocalStepStatus.ALREADY_COMPLETED, retry.status)
+        val noteId = LocalBackgroundExecutionPolicy.deterministicNoteId(created.id, "note-step")
+        assertEquals(1, database.noteDao().findAllForSync().count { it.id == noteId })
     }
 
     @Test
