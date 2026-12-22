@@ -48,16 +48,16 @@ An integration being configured or connected does not mean the assistant can use
 
 - **Local-first inference:** prefer the model resident on the device. A deterministic offline planner is a narrow fallback, not a pretend generative model. Cloud planning remains opt-in and must not receive local notes, task history, credentials, files, notifications or screen contents.
 - **One execution gateway:** all planned actions pass through schema validation, capability allowlisting, authorization policy, operation-specific confirmation and the approved executor.
-- **Persistent task state:** store the task request, plan revision, approval hash, step status, attempts and audit trail. Process death must not erase uncertainty.
-- **No blind retries:** a step that may have reached an external app or side effect becomes uncertain and requires user review. Only proven-safe operations may be resumed.
-- **Background work:** use WorkManager or a justified, visible foreground service for work that meets Android's execution rules. Background execution must be bounded, cancellable, observable and linked to a previously approved action.
-- **Microphone privacy:** no always-on hotword listener, hidden recording or microphone access from a background-started service. Request microphone permission only for a visible user-started voice session. Any future persistent voice mode would require a separate product decision, visible disclosure, a user-controlled stop and platform-compliant foreground-service behavior.
+- **Persistent task state:** store the task request, plan revision, approval hash, step status, attempts and audit trail. Process death must not erase uncertainty. Only one unresolved step may own a task approval at a time; approving, rejecting or editing other steps is blocked until that step or external handoff is resolved.
+- **No blind retries:** a step that may have reached an external app or side effect becomes uncertain and requires user review. Only proven-safe operations may be resumed. The currently supported background action is a bounded encrypted local-note write; its note, verified receipt, task status and audit record commit in one Room transaction with a deterministic receipt ID.
+- **Background work:** use WorkManager for the currently supported bounded local-note write. It is uniquely named with `KEEP` so a duplicate enqueue cannot cancel an unfinished request. On startup, SpaceDrive snapshots active WorkManager requests and preserves an approval only when the exact local-note task/step still has an `ENQUEUED`, `RUNNING` or `BLOCKED` request. Other unattempted approvals return to review. If a step was attempted, it becomes `UNKNOWN` and requires user verification. Background work is cancellable, observable and tied to the exact approved step. No general-purpose agent plan is run unattended.
+- **Microphone privacy:** no always-on hotword listener, hidden recording or microphone access from a background-started service. Request microphone permission only for a visible user-started voice session. The in-app recognizer allows only one active session, shows partial transcription, supports explicit finish/cancel, and destroys the recognizer on errors or screen disposal. Any future persistent voice mode would require a separate product decision, visible disclosure, a user-controlled stop and platform-compliant foreground-service behavior.
 - **Emergency stop:** stopping the assistant cancels planning and eligible work, blocks new approvals, and remains persistent until the user explicitly resumes.
 - **Data protection:** keep requests, memory, task state and managed files local and encrypted at rest. Sync is an optional encrypted backup/cross-device capability, not a dependency for ordinary assistant use.
 
 ## Current implementation versus target
 
-Already present in the codebase are local-first model routing, a deterministic lightweight planner, task persistence and recovery, per-step approval, an emergency stop, user-started on-device speech recognition, local speech output when an offline voice exists, bounded WorkManager tasks, and encrypted private storage.
+Already present in the codebase are local-first model routing, a deterministic lightweight planner, task persistence and recovery, sequential per-step approval, an emergency stop, user-started on-device speech recognition with partial/final transcripts and session cancellation, local speech output when an offline voice exists, a bounded WorkManager local-note operation, and encrypted private storage.
 
 The Quick Settings tile provides a user-added launch point. On Android 10+ devices that expose the assistant role, Settings can also request Android's explicit user consent to select SpaceDrive as the default assistant. The lightweight VoiceInteractionService and its separate visible session only open a SpaceDrive launch surface. The service metadata disables assist/screen context, and a compatibility RecognitionService reports an error without opening the microphone. Actual speech input still starts only when the user opens the app and taps Speak. OEM launch gestures and role eligibility remain subject to physical-device verification.
 
@@ -68,9 +68,10 @@ The following are not claimed complete: unrestricted phone control, arbitrary UI
 1. Summon from the app icon, Quick Settings tile and (where available) Android default-assistant gesture reliably opens the visible assistant surface.
 2. Voice input is visibly active, user-started, cancellable, and local-only; missing offline speech support is reported honestly.
 3. A request can be planned offline on a supported device and routed through the same validation path as all other plans.
-4. Every side-effecting step displays its exact target and operation and waits for explicit approval.
-5. Background work survives process recreation without duplicate side effects; uncertain work returns to review.
+4. Every side-effecting step displays its exact target and operation and waits for explicit approval; the task cannot approve or edit another step until the current action or handoff is resolved.
+5. Kill the app while a local-note WorkManager request is enqueued/running: startup reconciliation preserves only that exact live approval, the worker completes once, and the deterministic note receipt prevents duplicates. Kill the app after approval but before enqueue: the unqueued approval returns to review. An attempted external handoff always returns as uncertain.
 6. Emergency stop blocks planning, approval and eligible queued work.
-7. Integrations remain secondary and cannot bypass the assistant's execution gateway.
-8. Validate the Android assistant-role prompt, default-assistant gesture, session UI dismissal and return-to-app flow on supported Android 10+ devices; OEM behavior can differ.
-9. CI, emulator coverage and physical-device coverage are reported separately. A green emulator build is not proof of handset compatibility.
+7. Voice tests cover rapid repeated taps, microphone permission cancellation, partial/final transcript handoff, recognizer errors, screen disposal and emergency-stop cancellation.
+8. Integrations remain secondary and cannot bypass the assistant's execution gateway.
+9. Validate the Android assistant-role prompt, default-assistant gesture, session UI dismissal and return-to-app flow on supported Android 10+ devices; OEM behavior can differ.
+10. CI, emulator coverage and physical-device coverage are reported separately. A green emulator build is not proof of handset compatibility.
