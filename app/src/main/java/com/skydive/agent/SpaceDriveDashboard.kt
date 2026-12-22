@@ -102,85 +102,131 @@ fun SpaceDriveDashboard(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("Hello. I'm SpaceDrive.", color = SpaceText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Private intelligence for the phone in your hand.", color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
+        val runtimeLabel = when {
+            state.emergencyStopActive -> "EMERGENCY STOP ACTIVE"
+            !state.safetyReady -> "SAFETY CHECK REQUIRED"
+            state.planning -> "PLANNING REQUEST"
+            state.modelLoaded -> "ON-DEVICE MODEL READY"
+            canPlan -> "OFFLINE WORKFLOWS READY"
+            else -> "ASSISTANT STANDBY"
+        }
+        val runtimeTitle = when {
+            state.emergencyStopActive -> "SpaceDrive is stopped"
+            !state.safetyReady -> "Assistant safety is not ready"
+            state.planning -> "Preparing your task"
+            state.modelLoaded -> "Local intelligence is loaded"
+            canPlan -> "Local task support is ready"
+            else -> "Choose an available AI mode"
+        }
+        val runtimeBody = when {
+            state.emergencyStopActive -> "No new plans or approved actions can start until you explicitly resume the assistant."
+            !state.safetyReady -> state.safetyStatus
+            state.planning -> "SpaceDrive is interpreting this request. You can stop planning at any time."
+            state.modelLoaded -> "The model is running on this phone. Requests stay local unless you separately enable cloud AI."
+            canPlan -> "The full model is not loaded. A narrow set of deterministic workflows remains available offline."
+            else -> "Cloud-only mode is selected, but cloud access is not enabled. Change the mode in Tools and device."
         }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = SpacePanel)
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    Modifier.size(154.dp).clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(Color(0xFF235FA7), Color(0xFF102D50), SpacePanel))),
-                    contentAlignment = Alignment.Center
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
-                        Modifier.size(112.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Color(0xFFB8E8FF), Color(0xFF367EFF), Color(0xFF142D72)))),
-                        contentAlignment = Alignment.Center
+                        Modifier.size(10.dp).clip(CircleShape).background(
+                            when {
+                                state.emergencyStopActive || !state.safetyReady -> Color(0xFFFF7777)
+                                state.modelLoaded -> Color(0xFF47D7A0)
+                                else -> SpaceBlue
+                            }
+                        )
+                    )
+                    Text("ASSISTANT RUNTIME", color = SpaceMuted, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        runtimeLabel,
+                        color = if (state.emergencyStopActive || !state.safetyReady) Color(0xFFFF9B9B) else SpaceCyan,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(runtimeTitle, color = SpaceText, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge)
+                Text(runtimeBody, color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCard(
+                        "LOCAL MODEL",
+                        if (state.modelLoaded) "Loaded" else "Not loaded",
+                        Modifier.weight(1f)
+                    )
+                    MetricCard(
+                        "SAFETY",
+                        when {
+                            state.emergencyStopActive -> "Stopped"
+                            state.safetyReady -> "Ready"
+                            else -> "Check"
+                        },
+                        Modifier.weight(1f)
+                    )
+                }
+                if (state.safetyStatus.isNotBlank()) {
+                    Text(state.safetyStatus, color = SpaceMuted,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = SpacePanel)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Quick actions", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Start with a supported workflow. SpaceDrive will prepare a plan for your review.",
+                    color = SpaceMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                EverydayWorkflowCatalog.initial.chunked(2).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            Modifier.size(84.dp).clip(RoundedCornerShape(30.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF172F55), Color(0xFF071629)))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceCyan))
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceCyan))
-                                }
-                                Text("⌣", color = SpaceCyan, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        row.forEach { workflow ->
+                            PromptChip(
+                                workflow.title,
+                                Modifier.weight(1f).testTag("workflow-" + workflow.id)
+                            ) {
+                                selectedWorkflowId = workflow.id
+                                request = workflow.promptPrefix
                             }
                         }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Ready when you are.", color = SpaceText, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (state.modelLoaded) "On-device intelligence is available." else state.modelStatus,
-                    color = SpaceMuted, style = MaterialTheme.typography.bodySmall
-                )
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Five everyday shortcuts", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                EverydayWorkflowCatalog.find(selectedWorkflowId)?.let { selectedWorkflow ->
                     Text(
-                        "Choose a workflow, add its details, then review the proposed action.",
+                        selectedWorkflow.description,
                         color = SpaceMuted,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.labelSmall
                     )
-                    EverydayWorkflowCatalog.initial.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row.forEach { workflow ->
-                                PromptChip(
-                                    workflow.title,
-                                    Modifier.weight(1f).testTag("workflow-" + workflow.id)
-                                ) {
-                                    selectedWorkflowId = workflow.id
-                                    request = workflow.promptPrefix
-                                }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                    EverydayWorkflowCatalog.find(selectedWorkflowId)?.let { selectedWorkflow ->
-                        Text(
-                            selectedWorkflow.description,
-                            color = SpaceMuted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
                 }
             }
         }
