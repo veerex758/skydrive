@@ -648,6 +648,60 @@ class TaskRepository(
         updated.toDomain()
     }
 
+    /**
+     * Resolves an interrupted attempted action only after the user checks its
+     * real-world outcome. "Not completed" is recorded as FAILED, never re-queued.
+     */
+    suspend fun resolveUncertainStep(
+        taskId: String,
+        stepId: String,
+        completed: Boolean
+    ): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
+        val current = entity.toDomain()
+        require(current.state == TaskState.UNCERTAIN) {
+            "Only a task with an uncertain outcome can be resolved this way."
+        }
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
+        require(matchingStep.status == StepStatus.UNKNOWN) {
+            "This step is not awaiting uncertain-outcome review."
+        }
+
+        val resolvedStatus = if (completed) StepStatus.VERIFIED else StepStatus.FAILED
+        val resolutionMessage = if (completed) {
+            "The user checked the target app and confirmed this interrupted action completed. SpaceDrive did not replay it."
+        } else {
+            "The user checked the target app and confirmed this interrupted action did not complete. SpaceDrive did not replay it; create a new request if needed."
+        }
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { step ->
+                if (step.id == stepId) {
+                    step.copy(status = resolvedStatus, resultMessage = resolutionMessage)
+                } else step
+            }
+        )
+        val nextState = TaskCompletionPolicy.resolve(updatedPlan.steps, TaskState.UNCERTAIN)
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+            state = nextState.name,
+            approvedRevision = null,
+            approvedPlanHash = null,
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+        )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "UNCERTAIN_STEP_USER_RESOLVED",
+                taskId = taskId,
+                details = "stepId=$stepId;outcome=" + if (completed) "COMPLETED" else "NOT_COMPLETED" +
+                    ";taskState=" + nextState.name + ";replayed=false"
+            )
+        )
+        updated.toDomain()
+    }
+
     suspend fun confirmHandoffOutcome(taskId: String, stepId: String): TaskRecord? =
         database.withTransaction {
             val entity = taskDao.findById(taskId) ?: return@withTransaction null
