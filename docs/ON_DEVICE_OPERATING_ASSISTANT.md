@@ -26,7 +26,7 @@ The main surface should answer three questions immediately:
 - What can it safely do right now?
 - What is happening with the user's current or recent tasks?
 
-Voice is a first-class input, but voice capture must always be visible and user-initiated. The Quick Settings tile is a summon shortcut; it does not listen, record, or launch a microphone service.
+Voice is a first-class input, but voice capture must always be visible and user-initiated. The user-added Quick Settings tile and the opt-in Android default-assistant role are summon shortcuts; neither listens, records, or launches a microphone service.
 
 ### Secondary: tools and integration panels
 
@@ -49,17 +49,18 @@ An integration being configured or connected does not mean the assistant can use
 
 Already present in the codebase are local-first model routing, a deterministic lightweight planner, task persistence and recovery, per-step approval, an emergency stop, user-started on-device speech recognition, local speech output when an offline voice exists, bounded WorkManager tasks, and encrypted private storage.
 
-The Quick Settings tile added with this architecture provides a system-level launch point. It opens the assistant but intentionally does not start microphone capture.
+The Quick Settings tile provides a user-added launch point. On Android 10+ devices that expose the assistant role, Settings can also request Android's explicit user consent to select SpaceDrive as the default assistant. The lightweight VoiceInteractionService and its separate visible session only open a SpaceDrive launch surface. The service metadata disables assist/screen context, and a compatibility RecognitionService reports an error without opening the microphone. Actual speech input still starts only when the user opens the app and taps Speak. OEM launch gestures and role eligibility remain subject to physical-device verification.
 
 The following are not claimed complete: unrestricted phone control, arbitrary UI tapping, background hotword detection, persistent listening, autonomous messaging/calling/purchases/payments, universal app compatibility, guaranteed model execution on every handset, or production-grade device coverage.
 
 ## Acceptance gates for future assistant-runtime work
 
-1. Summon from the app icon and Quick Settings tile reliably returns to the assistant home.
+1. Summon from the app icon, Quick Settings tile and (where available) Android default-assistant gesture reliably opens the visible assistant surface.
 2. Voice input is visibly active, user-started, cancellable, and local-only; missing offline speech support is reported honestly.
 3. A request can be planned offline on a supported device and routed through the same validation path as all other plans.
 4. Every side-effecting step displays its exact target and operation and waits for explicit approval.
 5. Background work survives process recreation without duplicate side effects; uncertain work returns to review.
 6. Emergency stop blocks planning, approval and eligible queued work.
 7. Integrations remain secondary and cannot bypass the assistant's execution gateway.
-8. CI, emulator coverage and physical-device coverage are reported separately. A green emulator build is not proof of handset compatibility.
+8. Validate the Android assistant-role prompt, default-assistant gesture, session UI dismissal and return-to-app flow on supported Android 10+ devices; OEM behavior can differ.
+9. CI, emulator coverage and physical-device coverage are reported separately. A green emulator build is not proof of handset compatibility.
