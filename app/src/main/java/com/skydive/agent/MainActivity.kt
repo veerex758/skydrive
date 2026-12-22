@@ -1822,7 +1822,7 @@ private fun SettingsScreen(
 private fun DefaultAssistantRolePanel() {
     val context = LocalContext.current
     val roleManager = remember(context) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             context.getSystemService(RoleManager::class.java)
         } else {
             null
@@ -1857,7 +1857,7 @@ private fun DefaultAssistantRolePanel() {
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "On Android 12 or later, you can ask Android to make SpaceDrive your default assistant. Android shows its own confirmation screen; this does not change the setting without your approval.",
+                "On Android 10 or later, you can ask Android to make SpaceDrive your default assistant. Android shows its own confirmation screen; this does not change the setting without your approval.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1867,9 +1867,9 @@ private fun DefaultAssistantRolePanel() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             when {
-                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S -> {
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q -> {
                     Text(
-                        "This system-assistant option requires Android 12 or later. The app icon and Quick Settings tile remain available.",
+                        "This system-assistant option requires Android 10 or later. The app icon and Quick Settings tile remain available.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
