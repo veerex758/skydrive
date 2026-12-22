@@ -1323,21 +1323,31 @@ class TaskRepository(
         affected
     }
 
-    suspend fun markInterruptedTasks() {
+    suspend fun markInterruptedTasks(
+        pendingLocalSteps: Set<Pair<String, String>> = emptySet()
+    ) {
         database.withTransaction {
             var affected = 0
             val reason = "SpaceDrive restarted while this task was active. Review approvals and verify any attempted action before continuing."
             taskDao.findAllForSync().forEach { entity ->
                 val current = runCatching { entity.toDomain() }.getOrNull() ?: return@forEach
-                val recovered = TaskRecoveryPolicy.recover(current.state, current.plan, reason)
-                    ?: return@forEach
+                val recovered = TaskRecoveryPolicy.recover(
+                    currentState = current.state,
+                    plan = current.plan,
+                    reason = reason,
+                    pendingLocalSteps = pendingLocalSteps,
+                    taskId = current.id
+                ) ?: return@forEach
+                val approvalStillActive = recovered.plan.steps.any {
+                    it.status == StepStatus.APPROVED
+                }
                 val now = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
                 taskDao.upsert(
                     entity.copy(
                         encryptedPlan = vault.encrypt(PlanParser.encode(recovered.plan)),
                         state = recovered.state.name,
-                        approvedRevision = null,
-                        approvedPlanHash = null,
+                        approvedRevision = if (approvalStillActive) entity.approvedRevision else null,
+                        approvedPlanHash = if (approvalStillActive) entity.approvedPlanHash else null,
                         updatedAt = now
                     )
                 )
