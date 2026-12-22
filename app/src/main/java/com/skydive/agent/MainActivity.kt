@@ -241,7 +241,9 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
                 onOpenTasks = { selected = Destination.TASKS.name },
-                onOpenTools = { selected = Destination.TOOLS.name }
+                onOpenTools = { selected = Destination.TOOLS.name },
+                onOpenModels = { selected = Destination.MODELS.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.TOOLS -> ToolsScreen(
                 Modifier.padding(padding),
@@ -380,9 +382,9 @@ private fun AssistantScreen(
 ) {
     var request by rememberSaveable { mutableStateOf("") }
 
-        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
-            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
-                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
+    val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+        (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+            (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
