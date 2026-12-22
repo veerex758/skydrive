@@ -54,7 +54,12 @@ object TaskRecoveryPolicy {
             TaskState.APPROVED,
             TaskState.RUNNING,
             TaskState.PAUSED
-        ) && (changedApproval || !preservedWorkerApproval || currentState == TaskState.PAUSED)
+        ) && (
+            changedApproval ||
+                !preservedWorkerApproval ||
+                currentState == TaskState.PAUSED ||
+                (currentState == TaskState.RUNNING && preservedWorkerApproval)
+            )
         val shouldRecover = activeTaskNeedsRecovery || hasUnconfirmedLegacyHandoff
         if (!shouldRecover) return null
 
