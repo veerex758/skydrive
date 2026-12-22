@@ -96,6 +96,78 @@ class TaskRecoveryPolicyTest {
         )
     }
 
+
+    @Test
+    fun activeWorkManagerLocalNoteKeepsItsApprovalAcrossAppProcessRestart() {
+        val plan = TaskPlan(
+            "Save a note",
+            listOf(step("local-note", StepStatus.APPROVED)),
+            emptyList()
+        )
+
+        val result = TaskRecoveryPolicy.recover(
+            TaskState.APPROVED,
+            plan,
+            "Restart",
+            pendingLocalSteps = setOf("task-1" to "local-note"),
+            taskId = "task-1"
+        )
+
+        // No recovery mutation is needed: WorkManager still owns this exact
+        // approved operation and can finish it after the app process restarts.
+        assertNull(result)
+    }
+
+    @Test
+    fun aLocalApprovalWithoutAnActiveWorkManagerRequestReturnsToReview() {
+        val result = TaskRecoveryPolicy.recover(
+            TaskState.APPROVED,
+            TaskPlan("Save a note", listOf(step("local-note", StepStatus.APPROVED)), emptyList()),
+            "Restart",
+            pendingLocalSteps = emptySet(),
+            taskId = "task-1"
+        )!!
+
+        assertEquals(TaskState.NEEDS_REVIEW, result.state)
+        assertEquals(StepStatus.AWAITING_APPROVAL, result.plan.steps.single().status)
+    }
+
+    @Test
+    fun pendingWorkCannotPreserveAnApprovalWhenAnotherStepIsUncertain() {
+        val external = step("external", StepStatus.ATTEMPTED).copy(
+            capability = CapabilityId.OPEN_WEB_LINK,
+            target = "https://example.com",
+            value = "https://example.com",
+            risk = RiskLevel.MEDIUM
+        )
+        val local = step("local-note", StepStatus.APPROVED)
+        val result = TaskRecoveryPolicy.recover(
+            TaskState.RUNNING,
+            TaskPlan("Mixed task", listOf(external, local), emptyList()),
+            "Restart",
+            pendingLocalSteps = setOf("task-1" to "local-note"),
+            taskId = "task-1"
+        )!!
+
+        assertEquals(TaskState.UNCERTAIN, result.state)
+        assertEquals(StepStatus.UNKNOWN, result.plan.steps[0].status)
+        assertEquals(StepStatus.AWAITING_APPROVAL, result.plan.steps[1].status)
+    }
+
+    @Test
+    fun pausedTasksDoNotKeepWorkManagerApprovalsAcrossRestart() {
+        val result = TaskRecoveryPolicy.recover(
+            TaskState.PAUSED,
+            TaskPlan("Save a note", listOf(step("local-note", StepStatus.APPROVED)), emptyList()),
+            "Restart",
+            pendingLocalSteps = setOf("task-1" to "local-note"),
+            taskId = "task-1"
+        )!!
+
+        assertEquals(TaskState.NEEDS_REVIEW, result.state)
+        assertEquals(StepStatus.AWAITING_APPROVAL, result.plan.steps.single().status)
+    }
+
     @Test
     fun terminalTasksDoNotChangeDuringRecovery() {
         val plan = TaskPlan("Done", listOf(step("s1", StepStatus.VERIFIED)), emptyList())
