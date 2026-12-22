@@ -7,7 +7,7 @@ SpaceDrive is a native Android on-device operating assistant. It is built around
 - Android app (minSdk 26; compile/target SDK 36)
 - Local model runtime: LiteRT-LM with the Qwen3 0.6B dynamic INT4 model
 - Model download remains outside the APK, is user-triggered, and is SHA-256 verified before loading
-- Assistant-first home with a user-added Android Quick Settings tile for fast access from anywhere on the phone
+- Assistant-first home with a user-added Android Quick Settings tile, plus an optional Android default-assistant role on Android 10+ where the device exposes it
 - Secondary panels for Tasks, Models, Live Operations, Activity, Settings and the optional Coding Workspace
 - Warm Bone / Carbon Ink / Field Green / restrained Copper design system
 - Assisted control: no general AccessibilityService, arbitrary app tapping or silent automation
@@ -40,8 +40,8 @@ SpaceDrive is a native Android on-device operating assistant. It is built around
 - Queued approved local-note background work can be paused and resumed with the same approval hash; work that has started or handed off is never represented as safely paused
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
-- User-started on-device speech recognition and offline TTS when an installed local voice exists
-- Quick Settings summon tile that opens the assistant; microphone activation still happens from the visible app
+- User-started on-device speech recognition and offline TTS when an installed local voice exists; the system-assistant compatibility recognizer does not capture audio
+- Quick Settings summon tile and opt-in Android system-assistant session; both open a visible SpaceDrive surface and leave microphone activation to the user inside the app
 - CameraX photo/video capture with visible preview, microphone audio off by default and app-private media storage
 - WorkManager-backed diagnostics with progress, cancellation and private report output
 - Scoped private file manager for SpaceDrive media, reports and user-selected imports/exports; managed files are encrypted at rest with chunked AES-256-GCM and an Android Keystore key, with atomic legacy migration; searches, edits bounded TXT/Markdown/CSV documents, and moves files between app-private folders
