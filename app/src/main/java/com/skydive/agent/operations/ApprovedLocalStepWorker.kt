@@ -53,6 +53,28 @@ class ApprovedLocalStepWorker(
                         workDataOf(KEY_STATUS to "The approved local operation is paused and will not run until resumed.")
                     )
                 }
+                ApprovedLocalStepPauseDecision.ALREADY_COMPLETED -> {
+                    // Room may have committed the note and verification receipt
+                    // immediately before Android killed this worker process. Verify
+                    // the deterministic receipt and finish the WorkManager request;
+                    // never perform the write a second time.
+                    val receipt = withContext(Dispatchers.IO) {
+                        LocalDatabaseExecutionAdapter(repository).executeApproved(taskId, stepId)
+                    }
+                    return if (receipt.status == ApprovedLocalStepStatus.ALREADY_COMPLETED) {
+                        Result.success(
+                            workDataOf(
+                                KEY_PROGRESS to 100,
+                                KEY_STATUS to "The encrypted local note and its durable receipt were already committed. No write was repeated."
+                            )
+                        )
+                    } else {
+                        failure(
+                            "VERIFIED_RECEIPT_NOT_CONFIRMED",
+                            "The completed step's local receipt could not be re-verified. No action was replayed; review the task and private notes."
+                        )
+                    }
+                }
                 ApprovedLocalStepPauseDecision.BLOCKED -> {
                     return failure("APPROVAL_NOT_ACTIVE", "The task is no longer in its approved execution state.")
                 }
