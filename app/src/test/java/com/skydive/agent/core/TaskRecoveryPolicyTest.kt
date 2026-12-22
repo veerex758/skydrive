@@ -138,7 +138,7 @@ class TaskRecoveryPolicyTest {
             capability = CapabilityId.OPEN_WEB_LINK,
             target = "https://example.com",
             value = "https://example.com",
-            risk = RiskLevel.MEDIUM
+            risk = RiskLevel.LOW
         )
         val local = step("local-note", StepStatus.APPROVED)
         val result = TaskRecoveryPolicy.recover(
