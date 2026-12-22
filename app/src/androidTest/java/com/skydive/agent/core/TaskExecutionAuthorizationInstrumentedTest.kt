@@ -183,6 +183,71 @@ class TaskExecutionAuthorizationInstrumentedTest {
         }
     }
 
+
+    @Test
+    fun uncertainActionCanBeMarkedCompleteOnlyAfterUserReviewWithoutReplay(): Unit = runBlocking {
+        val created = repository.create("Open Android settings", settingsPlan())
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "Dispatch started before process interruption."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff result was recorded."
+        )
+
+        val recovered = repository.get(created.id)!!
+        assertEquals(TaskState.UNCERTAIN, recovered.state)
+        assertEquals(StepStatus.UNKNOWN, recovered.plan.steps.single().status)
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = true
+        )!!
+
+        assertEquals(TaskState.COMPLETED, resolved.state)
+        assertEquals(StepStatus.VERIFIED, resolved.plan.steps.single().status)
+        assertEquals(null, resolved.approvedRevision)
+        assertEquals(null, resolved.approvedPlanHash)
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay", ignoreCase = true).not())
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay").not())
+    }
+
+    @Test
+    fun uncertainActionConfirmedNotCompletedFailsClosedAndCannotBeReapproved(): Unit = runBlocking {
+        val created = repository.create("Open Android settings", settingsPlan())
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "Dispatch started before process interruption."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff result was recorded."
+        )
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = false
+        )!!
+
+        assertEquals(TaskState.FAILED, resolved.state)
+        assertEquals(StepStatus.FAILED, resolved.plan.steps.single().status)
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay"))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.approveStep(created.id, "settings-step") }
+        }
+    }
+
     private fun settingsPlan() = TaskPlan(
         summary = "Open Android Settings",
         steps = listOf(
