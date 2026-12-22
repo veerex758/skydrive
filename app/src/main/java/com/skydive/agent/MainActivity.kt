@@ -394,16 +394,25 @@ private fun AssistantScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                "Describe a task. SpaceDrive prefers on-device AI and uses cloud AI only when you enable it.",
+                if (cloudSessionReady) "Cloud Session is active. AI runs remotely; downloading an on-device model is optional."
+                else "Describe a task. SpaceDrive prefers on-device AI and uses cloud AI only when you enable it.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
+        val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+            (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+                (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
+
         StatusPanel(
-            if (state.modelLoaded) "Local AI is ready" else "Local AI is not loaded",
-            state.modelStatus,
-            if (state.modelLoaded) "ON-DEVICE MODEL READY" else "LOCAL MODEL STATUS"
+            if (cloudSessionReady) "Cloud Session is ready"
+            else if (state.modelLoaded) "Local AI is ready"
+            else "Local model is optional",
+            if (cloudSessionReady) "Requests run through the paired SpaceDrive cloud gateway. No local model download is required."
+            else state.modelStatus,
+            if (cloudSessionReady) "CLOUD SESSION READY"
+            else if (state.modelLoaded) "ON-DEVICE MODEL READY" else "LOCAL MODEL OPTIONAL"
         )
 
         Card(
@@ -443,7 +452,7 @@ private fun AssistantScreen(
                 }
                 if (!state.modelLoaded) {
                     OutlinedButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
-                        Text("Set up local model")
+                        Text("Set up optional local model")
                     }
                 }
             }
@@ -1664,13 +1673,13 @@ private fun SettingsScreen(
             FilterChip(
                 selected = state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY,
                 onClick = { onAiRoutingModeChange(AiRoutingMode.CLOUD_ONLY) },
-                label = { Text("Cloud only · internet required") }
+                label = { Text("Cloud Session · internet required") }
             )
             Text(
                 when (state.aiRoutingMode) {
                     AiRoutingMode.AUTOMATIC -> "Automatic tries the on-device model first. Cloud fallback is used only when you enable it below."
                     AiRoutingMode.LOCAL_ONLY -> "Only the model installed on this phone is used. No task request is sent to cloud AI."
-                    AiRoutingMode.CLOUD_ONLY -> "Task requests are sent to SpaceDrive's secure cloud gateway. Cloud permission must be enabled."
+                    AiRoutingMode.CLOUD_ONLY -> "Cloud Session sends task requests to SpaceDrive's secure gateway and works without a model installed on this phone. Cloud permission must be enabled."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1688,9 +1697,9 @@ private fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Allow cloud AI automatically", fontWeight = FontWeight.SemiBold)
+                        Text("Allow Cloud AI", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing. Consent expires after 30 days and can be revoked at any time.",
+                            "When enabled, task text may be sent over HTTPS to SpaceDrive cloud AI. Cloud Session works without downloading a local model. Consent expires after 30 days and can be revoked at any time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
