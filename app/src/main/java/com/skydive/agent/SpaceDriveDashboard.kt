@@ -245,11 +245,12 @@ fun SpaceDriveDashboard(
                 Text("Speak or type a task", color = SpaceText, fontWeight = FontWeight.SemiBold)
                 VoiceInputButton(
                     onTranscript = { request = it },
+                    onPartialTranscript = { request = it },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = state.safetyReady && !state.emergencyStopActive
                 )
                 Text(
-                    "Voice starts only when you tap Speak. Transcription stays on this device when supported; review it before creating a plan.",
+                    "Voice starts only when you tap Speak. Live transcription appears as you speak; you can finish or cancel the session. Review the final request before creating a plan.",
                     color = SpaceMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
