@@ -31,6 +31,9 @@ object PrivateBackupStore {
     ): PrivateBackupResult {
         PrivateBackupCrypto.validatePassphrase(passphrase)
         val entries = PrivateFileStore.list(context)
+        require(entries.none { it.integrityError != null }) {
+            "One or more managed files could not be verified. Resolve or delete those files before creating a portable backup."
+        }
         require(entries.size <= PrivateBackupPolicy.MAX_FILES) {
             "The backup contains more than " + PrivateBackupPolicy.MAX_FILES + " files."
         }
@@ -38,8 +41,8 @@ object PrivateBackupStore {
         require(expectedBytes <= PrivateBackupPolicy.MAX_TOTAL_BYTES) {
             "The files exceed the 250 MB total backup limit."
         }
-        require(context.cacheDir.usableSpace >= expectedBytes + 8L * 1024L * 1024L) {
-            "There is not enough free app storage to stage this backup. Free up space and try again."
+        require(context.cacheDir.usableSpace >= expectedBytes * 2L + 8L * 1024L * 1024L) {
+            "There is not enough free app storage to stage decrypted files and the encrypted backup. Free up space and try again."
         }
 
         val zipFile = temporaryFile(context, ".zip")
@@ -119,6 +122,9 @@ object PrivateBackupStore {
                         zip,
                         minOf(PrivateBackupPolicy.MAX_FILE_BYTES, remainingTotal)
                     )
+                }
+                require(copied == entry.sizeBytes) {
+                    "A decrypted managed file did not match its authenticated size metadata."
                 }
                 totalBytes += copied
                 zip.closeEntry()

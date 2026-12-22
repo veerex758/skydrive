@@ -1,7 +1,7 @@
 # Master prompt gap register
 
-Last reviewed: 18 December 2026
-Branch: feature/spacedrive-safety-hardening
+Last reviewed: 22 December 2026
+Branch: feature/spacedrive-next-stage
 Specification: SpaceDrive_Complete_Architecture_and_Build_Roadmap.pdf (20 stages).
 
 ## Verified in source before this tranche
@@ -15,8 +15,14 @@ Specification: SpaceDrive_Complete_Architecture_and_Build_Roadmap.pdf (20 stages
 - WorkManager diagnostics and one explicitly approved database-only background action.
 - Isolated cloud coding and read-only browser inspection endpoints; both are disabled by default and bounded by request/resource contracts.
 - CI workflow builds Android and cloud components and creates checksummed artifacts.
+- Hosted Android CI for safety-hardening base d89a74667c8a4e0202766f95b41733792d8bb72b passed run #408. This is base-branch evidence, not validation for the current encryption tranche.
 
 ## Added in current uncommitted tranche — CI evidence pending
+
+- Chunked AES-256-GCM encryption at rest for SpaceDrive-managed files using a non-exportable Android Keystore key; each frame is authenticated and the footer detects truncation/reordering.
+- Atomic migration of existing plaintext managed files, with the original preserved if encryption or verification fails. Legacy plaintext remains usable with a warning when migration cannot complete; files that fail verification remain visible as unreadable and delete remains available without the Keystore key. If the key is missing, delete unreadable ciphertext before portable-backup restore.
+- Imports, text edits, camera captures and diagnostics reports pass through the encrypted-storage boundary before becoming managed files. Reads/exports/portable backups use a temporary plaintext copy that is exposed only after every chunk and the authenticated footer validate.
+- Android instrumentation coverage added for multi-chunk encryption, tamper rejection, empty files, managed text storage, migration and cache-file import.
 
 - A single SpaceDriveAgentRuntime task-planning entry point plus a final plan proposal guard.
 - Local lexical memory search over bounded recent task, note and user-managed memory records. Private memory is passed only to local inference; the context callback is lazy so Cloud-only mode does not read private memory.
@@ -31,7 +37,7 @@ Specification: SpaceDrive_Complete_Architecture_and_Build_Roadmap.pdf (20 stages
 ## CI evidence
 
 - Previous commit 7ec20582ca6d65642bf4ee9d703dc37adbde6670, run #292, completed successfully. It passed cloud checks, Android unit tests, lint, debug APK, release APK/AAB, environment isolation, signed artifact verification, checksum generation and artifact upload. This is evidence for that commit only, not for the current uncommitted tranche.
-- The new tranche has not yet passed GitHub Actions. Its new Kotlin code cannot be locally compiled in the current workspace because Java, Android SDK and Gradle are absent.
+- The safety-hardening base passed GitHub Actions run #408. The current managed-file encryption tranche has not yet passed GitHub Actions; local Java/Android SDK/Gradle are not available in this workspace.
 - Cloud checks for the new tranche have been run locally and passed: TypeScript typecheck, capability/API contract, Supabase migration/RLS security, coding sandbox, browser request validation and auth token/request tests.
 - Workflow YAML parsing and the protected-signing boundary have been checked locally.
 
@@ -43,7 +49,7 @@ Specification: SpaceDrive_Complete_Architecture_and_Build_Roadmap.pdf (20 stages
 | User account lifecycle | Supabase email signup/sign-in, password-recovery email request, paired device registration/revocation and encrypted sync exist. | Configure/verify the project recovery redirect and native callback flow, then run end-to-end signup, password recovery, multi-device and session-expiry tests against a non-production project. |
 | AI provider runtime | Configurable OpenAI-compatible cloud planning and local LiteRT-LM exist. | Deployed non-production gateway health check and authorized provider-generation test. |
 | Android device control | Supported API/intent handoffs only. No generic AccessibilityService, notification reader, screen scraping or silent capture. | Decide any additional platform capabilities only after explicit permission/product-policy design; do not bypass OS restrictions. |
-| Files and backup | Scoped private file search, TXT/Markdown/CSV create/edit, import/export, rename/delete, private-bucket moves, passphrase-encrypted file backup, and a separate encrypted Room-content backup for tasks/notes/memories exist. Original media files are still not encrypted at rest; account/device credentials, audit history and sync-key recovery data are excluded from the app-data backup. | Sensitive-folder controls, encryption-at-rest for managed media, recovery-key strategy for account/device state and device SAF/UI/corruption acceptance. |
+| Files and backup | Managed files now use chunked AES-256-GCM encryption at rest under a non-exportable Android Keystore key; imports, edits, captures and diagnostics use the encrypted store, and existing plaintext files migrate atomically on listing/access. Portable file/app-data backups remain passphrase-encrypted. | Current tranche still needs exact-commit CI, physical large-file/storage/export acceptance, key invalidation/reinstall review, sensitive-folder controls and a recovery strategy for account/device state. Account credentials and audit history remain excluded from app-data backup. |
 | Camera/media and voice | Visible CameraX capture, user-started speech recognition, offline TTS when available. | Physical prompt, recording stop, audio focus, on-device speech package and file playback tests. |
 | Background execution | WorkManager diagnostics and a database-only note write now support explicit pause/resume while the approved step is queued and not attempted. The worker re-checks the persisted parent/step state before execution. | Doze/reboot/process-death, foreground notification, scheduler recovery, concurrent-worker race, low-storage and resource-limit tests. |
 | Coding engine | Isolated Vercel Sandbox code execution exists behind a disabled-by-default feature flag. | Provision isolated sandbox in preview, verify quotas/cancellation/network denial, then perform authorized sandbox tests. |

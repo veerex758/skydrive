@@ -235,7 +235,7 @@ fun PrivateFilesPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "Only SpaceDrive media, diagnostics and files you explicitly import or create are listed. No broad storage permission is used.",
+            "Only SpaceDrive media, diagnostics and files you explicitly import or create are listed. Managed files are encrypted at rest. No broad storage permission is used.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -250,7 +250,7 @@ fun PrivateFilesPanel(
             ) {
                 Text("Encrypted file backup", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Encrypts a backup of SpaceDrive media, diagnostics and imported files only. Tasks, private notes, saved memories, account sessions and installed models are excluded. This does not encrypt the original files at rest. Use a unique password of at least 12 characters and keep it safe; a forgotten password cannot be recovered.",
+                    "Managed media, diagnostics and imported files are encrypted at rest with AES-256-GCM using a non-exportable Android Keystore key. This portable backup adds a separate passphrase-encrypted layer. Tasks, private notes, saved memories, account sessions and installed models are excluded. Use a unique password of at least 12 characters and keep it safe; a forgotten password cannot be recovered.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -388,26 +388,49 @@ fun PrivateFilesPanel(
                 ) {
                     Text(entry.name, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        entry.bucket.uppercase() + " · " + formatBytes(entry.sizeBytes) + " · " +
+                        entry.bucket.uppercase() + " · " +
+                            (if (entry.integrityError == null) formatBytes(entry.sizeBytes)
+                            else "stored " + formatBytes(entry.sizeBytes) + " · unreadable") + " · " +
                             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                                 .format(Date(entry.lastModifiedMs)),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (entry.integrityError == null) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
                     )
+                    if (entry.integrityError != null) {
+                        Text(
+                            "SpaceDrive could not verify or safely upgrade this file. " +
+                                "It cannot be opened, exported or moved. Delete unreadable files, then restore a portable backup.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (entry.needsEncryption) {
+                        Text(
+                            "This older file could not be encrypted yet. It remains in private app storage " +
+                                "but is not encrypted at rest. Free up storage and refresh to retry.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = {
                                 pendingExport = entry
                                 exportLauncher.launch(entry.name)
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = entry.integrityError == null
                         ) { Text("Export") }
                         OutlinedButton(
                             onClick = {
                                 pendingRename = entry
                                 renameValue = entry.name
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = entry.integrityError == null
                         ) { Text("Rename") }
                         TextButton(
                             onClick = { pendingDelete = entry },
@@ -433,12 +456,14 @@ fun PrivateFilesPanel(
                                         }
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                enabled = entry.integrityError == null
                             ) { Text("Edit") }
                         }
                         OutlinedButton(
                             onClick = { pendingMove = entry },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = entry.integrityError == null
                         ) { Text("Move") }
                     }
                 }
