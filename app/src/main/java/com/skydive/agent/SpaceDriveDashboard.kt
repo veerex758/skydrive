@@ -61,10 +61,15 @@ fun SpaceDriveDashboard(
     onPlan: (String) -> Unit,
     onCancel: () -> Unit,
     onOpenTasks: () -> Unit,
-    onOpenTools: () -> Unit
+    onOpenTools: () -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     var request by rememberSaveable { mutableStateOf("") }
     var selectedWorkflowId by rememberSaveable { mutableStateOf("") }
+    val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+        (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+            (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
     // The five deterministic workflows remain available offline without a
     // downloaded model. Cloud only stays strict and never silently goes local.
     val canPlan = when (state.aiRoutingMode) {
@@ -94,7 +99,7 @@ fun SpaceDriveDashboard(
             Text(
                 when {
                     state.emergencyStopActive || !state.safetyReady -> "SAFETY STOP"
-                    state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "CLOUD ROUTING"
+                    cloudSessionReady -> "CLOUD SESSION"
                     state.modelLoaded -> "LOCAL READY"
                     canPlan -> "LIGHTWEIGHT READY"
                     else -> "STANDBY"
@@ -108,7 +113,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "EMERGENCY STOP ACTIVE"
             !state.safetyReady -> "SAFETY CHECK REQUIRED"
             state.planning -> "PLANNING REQUEST"
-            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "CLOUD ROUTING ENABLED"
+            cloudSessionReady -> "CLOUD SESSION READY"
             state.modelLoaded -> "ON-DEVICE MODEL READY"
             canPlan -> "OFFLINE WORKFLOWS READY"
             else -> "ASSISTANT STANDBY"
@@ -117,7 +122,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "SpaceDrive is stopped"
             !state.safetyReady -> "Assistant safety is not ready"
             state.planning -> "Preparing your task"
-            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "Cloud-only planning is enabled"
+            cloudSessionReady -> "Cloud Session is ready"
             state.modelLoaded -> "Local intelligence is loaded"
             canPlan -> "Local task support is ready"
             else -> "Choose an available AI mode"
@@ -126,7 +131,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "No new plans or approved actions can start until you explicitly resume the assistant."
             !state.safetyReady -> state.safetyStatus
             state.planning -> "SpaceDrive is interpreting this request. You can stop planning at any time."
-            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "The task request is sent to the optional cloud planner. Local notes, files, saved memory and screen content are not included."
+            cloudSessionReady -> "AI planning runs through the paired SpaceDrive cloud gateway. No on-device model download is required. Local notes, files, saved memory and screen content are not included."
             state.modelLoaded -> "The model is running on this phone. Requests stay local unless you separately enable cloud AI."
             canPlan -> "The full model is not loaded. A narrow set of deterministic workflows remains available offline."
             else -> "Cloud-only mode is selected, but cloud access is not enabled. Change the mode in Tools and device."
@@ -287,13 +292,13 @@ fun SpaceDriveDashboard(
                         style = MaterialTheme.typography.bodySmall
                     )
                     TextButton(onClick = onOpenSettings) { Text("Change AI mode") }
-                } else if (!state.modelLoaded && state.aiRoutingMode != AiRoutingMode.CLOUD_ONLY) {
+                } else if (!state.modelLoaded && state.aiRoutingMode != AiRoutingMode.CLOUD_ONLY && !cloudSessionReady) {
                     Text(
                         "Lightweight mode can prepare these five workflows offline. Load a model for more complex requests.",
                         color = SpaceMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    TextButton(onClick = onOpenModels) { Text("Explore AI models") }
+                    TextButton(onClick = onOpenModels) { Text("Explore optional AI models") }
                 }
             }
         }
@@ -302,7 +307,7 @@ fun SpaceDriveDashboard(
             MetricCard("SAVED TASKS", state.tasks.size.toString(), Modifier.weight(1f))
             MetricCard("AI MODE", when {
                 state.modelLoaded -> "On-device"
-                state.cloudAiEnabled && state.cloudConfigured -> "Cloud enabled"
+                cloudSessionReady -> "Cloud Session"
                 state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY -> "Cloud only"
                 else -> "Lightweight"
             }, Modifier.weight(1f))
