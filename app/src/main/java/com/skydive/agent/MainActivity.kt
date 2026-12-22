@@ -566,6 +566,13 @@ private fun TaskCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(step.target, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    if (step.capability == CapabilityId.SAVE_LOCAL_NOTE && step.status == StepStatus.APPROVED) {
+                        Text(
+                            "Approved local work is queued or running through Android WorkManager. It can continue while SpaceDrive is closed; failures return this step to review.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                     Text(step.rationale, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     step.value?.let { value ->
