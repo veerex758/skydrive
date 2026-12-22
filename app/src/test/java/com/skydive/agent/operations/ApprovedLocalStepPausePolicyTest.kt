@@ -22,6 +22,19 @@ class ApprovedLocalStepPausePolicyTest {
         )
     }
 
+
+    @Test
+    fun verifiedStepIsReceiptReconciliationNotAnotherWrite() {
+        assertEquals(
+            ApprovedLocalStepPauseDecision.ALREADY_COMPLETED,
+            ApprovedLocalStepPausePolicy.evaluate(TaskState.COMPLETED, StepStatus.VERIFIED)
+        )
+        assertEquals(
+            ApprovedLocalStepPauseDecision.ALREADY_COMPLETED,
+            ApprovedLocalStepPausePolicy.evaluate(TaskState.NEEDS_REVIEW, StepStatus.VERIFIED)
+        )
+    }
+
     @Test
     fun staleOrAlreadyAttemptedWorkIsNeverStartedByTheWorker() {
         listOf(
