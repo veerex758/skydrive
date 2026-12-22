@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -1580,6 +1581,9 @@ private fun SettingsScreen(
             }
         }
 
+
+        DefaultAssistantRolePanel()
+
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Eyebrow("AI ROUTING")
             Text("Choose how SpaceDrive selects its AI engine.", style = MaterialTheme.typography.bodyMedium)
@@ -1810,6 +1814,101 @@ private fun SettingsScreen(
                 TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+
+@Composable
+private fun DefaultAssistantRolePanel() {
+    val context = LocalContext.current
+    val roleManager = remember(context) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            context.getSystemService(RoleManager::class.java)
+        } else {
+            null
+        }
+    }
+    var roleHeld by remember {
+        mutableStateOf(roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true)
+    }
+    var resultMessage by remember { mutableStateOf("") }
+    val roleRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        roleHeld = roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+        resultMessage = if (roleHeld) {
+            "SpaceDrive is now selected as your default assistant. Use your device's assistant gesture where supported."
+        } else {
+            "The default assistant was not changed. SpaceDrive remains available from its app icon and Quick Settings tile."
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Eyebrow("ANDROID SYSTEM ASSISTANT")
+            Text(
+                "Summon SpaceDrive from your device's assistant gesture",
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "On Android 12 or later, you can ask Android to make SpaceDrive your default assistant. Android shows its own confirmation screen; this does not change the setting without your approval.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "System invocation opens a visible SpaceDrive session. It does not activate a hotword, listen in the background or read the screen. To speak, open SpaceDrive and tap Speak yourself.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            when {
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S -> {
+                    Text(
+                        "This system-assistant option requires Android 12 or later. The app icon and Quick Settings tile remain available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) -> {
+                    Text(
+                        "This device does not expose the Android assistant role. Use the app icon or add the SpaceDrive Quick Settings tile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                roleHeld -> {
+                    Text(
+                        "SpaceDrive is the current default assistant on this device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                else -> {
+                    Button(
+                        onClick = {
+                            roleRequestLauncher.launch(
+                                roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Request default assistant role")
+                    }
+                }
+            }
+            if (resultMessage.isNotBlank()) {
+                Text(
+                    resultMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
