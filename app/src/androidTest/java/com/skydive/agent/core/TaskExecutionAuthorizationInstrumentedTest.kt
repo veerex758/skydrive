@@ -184,6 +184,60 @@ class TaskExecutionAuthorizationInstrumentedTest {
     }
 
 
+
+    @Test
+    fun confirmedUncertainCompletionReturnsUntouchedStepsToReview() : Unit = runBlocking {
+        val plan = TaskPlan(
+            summary = "Open settings and then save a note",
+            steps = listOf(
+                PlanStep(
+                    id = "settings-step",
+                    capability = CapabilityId.OPEN_SETTINGS,
+                    target = "Android system settings",
+                    value = null,
+                    rationale = "The user requested the Settings screen.",
+                    risk = RiskLevel.LOW
+                ),
+                PlanStep(
+                    id = "note-step",
+                    capability = CapabilityId.SAVE_LOCAL_NOTE,
+                    target = "Private note",
+                    value = "Save after the settings handoff is reviewed.",
+                    rationale = "Save a private note after the first step is resolved.",
+                    risk = RiskLevel.LOW
+                )
+            ),
+            limitations = emptyList()
+        )
+        val created = repository.create("Open settings and then save a note", plan)
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "The user approved the system handoff."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff outcome was saved."
+        )
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = true
+        )!!
+
+        assertEquals(TaskState.NEEDS_REVIEW, resolved.state)
+        assertEquals(StepStatus.VERIFIED, resolved.plan.steps[0].status)
+        assertEquals(StepStatus.AWAITING_APPROVAL, resolved.plan.steps[1].status)
+
+        val nextApproval = repository.approveStep(created.id, "note-step")!!
+        assertEquals(TaskState.APPROVED, nextApproval.state)
+        assertEquals(StepStatus.APPROVED, nextApproval.plan.steps[1].status)
+    }
+
     @Test
     fun uncertainActionCanBeMarkedCompleteOnlyAfterUserReviewWithoutReplay(): Unit = runBlocking {
         val created = repository.create("Open Android settings", settingsPlan())
