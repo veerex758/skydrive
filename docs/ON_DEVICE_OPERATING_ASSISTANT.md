@@ -14,6 +14,16 @@ The primary product loop is:
 6. SpaceDrive executes the approved action, persists its state, and reports what actually happened.
 7. Work that is safe and explicitly approved may continue through Android's bounded background-work APIs. Uncertain work is surfaced for review and is never blindly replayed.
 
+## App navigation
+
+The primary navigation is intentionally limited to three destinations:
+
+- **Assistant:** the request surface, voice input, task status and the assistant's next action.
+- **Tasks:** inspect plans, approve or reject exact steps, resolve handoff outcomes and pause only eligible local work.
+- **Tools:** secondary capabilities such as model management, camera/private files/diagnostics, saved memory and activity, the optional coding workspace, account/device management and cloud/integration settings.
+
+The user should not need to visit a tools panel to ask the assistant for work. Tool configuration never becomes the product's home screen, and no tool may bypass the shared assistant execution gateway.
+
 ## Product hierarchy
 
 ### Primary: on-device assistant runtime
