@@ -1,4 +1,4 @@
-package com.skydrive.agent.files
+package com.skydive.agent.files
 
 import android.content.Context
 import android.net.Uri

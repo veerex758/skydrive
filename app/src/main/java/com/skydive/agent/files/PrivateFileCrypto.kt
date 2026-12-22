@@ -244,10 +244,26 @@ object PrivateFileCrypto {
 
     private fun getOrCreateKey(context: Context): SecretKey = synchronized(keyLock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
+        val hasEncryptedFiles = hasEncryptedManagedFiles(context)
+        val existingKey = try {
+            store.getKey(KEY_ALIAS, null) as? SecretKey
+        } catch (failure: GeneralSecurityException) {
+            // An invalidated alias can be reset only after no ciphertext depends
+            // on it. Otherwise preserve the alias and all files for recovery.
+            if (hasEncryptedFiles) {
+                throw GeneralSecurityException(
+                    "SpaceDrive's managed-file key is unavailable. Existing encrypted files were left untouched.",
+                    failure
+                )
+            }
+            store.deleteEntry(KEY_ALIAS)
+            null
+        }
+
+        existingKey ?: run {
             // Never silently create a replacement key over existing ciphertext.
             // A fresh key would make every existing managed file permanently unreadable.
-            if (hasEncryptedManagedFiles(context)) {
+            if (hasEncryptedFiles) {
                 throw GeneralSecurityException(
                     "SpaceDrive's managed-file key is missing. Existing encrypted files were left untouched."
                 )
