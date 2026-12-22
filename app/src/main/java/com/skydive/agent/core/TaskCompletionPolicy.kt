@@ -16,6 +16,7 @@ object TaskCompletionPolicy {
             // Opening another app is a handoff, not proof that the external action occurred.
             steps.any { it.status == StepStatus.HANDOFF_OPENED } -> TaskState.NEEDS_REVIEW
             steps.any { it.status == StepStatus.FAILED } -> TaskState.FAILED
+            currentState == TaskState.UNCERTAIN -> TaskState.NEEDS_REVIEW
             else -> currentState
         }
     }
