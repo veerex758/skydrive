@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,13 +44,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.skydive.agent.files.PrivateFileStore
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @SuppressLint("MissingPermission")
 @Composable
 fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val captureScope = rememberCoroutineScope()
     var cameraGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -178,23 +185,41 @@ fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val directory = File(context.filesDir, "media")
-                            if (!directory.exists()) directory.mkdirs()
-                            val savedFile = File(directory, "photo-" + System.currentTimeMillis() + ".jpg")
+                            val stagedFile = File(context.cacheDir, "spacedrive-capture-" + UUID.randomUUID() + ".jpg")
+                            val finalName = "photo-" + System.currentTimeMillis() + ".jpg"
                             try {
                                 controller.takePicture(
-                                    ImageCapture.OutputFileOptions.Builder(savedFile).build(),
+                                    ImageCapture.OutputFileOptions.Builder(stagedFile).build(),
                                     ContextCompat.getMainExecutor(context),
                                     object : ImageCapture.OnImageSavedCallback {
                                         override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                            status = "Photo saved privately: " + savedFile.name
+                                            status = "Securing photo in private storage…"
+                                            captureScope.launch(Dispatchers.IO) {
+                                                val result = runCatching {
+                                                    PrivateFileStore.importPlaintextFile(
+                                                        context.applicationContext,
+                                                        stagedFile,
+                                                        "media",
+                                                        finalName
+                                                    )
+                                                }
+                                                stagedFile.delete()
+                                                withContext(Dispatchers.Main) {
+                                                    status = result.fold(
+                                                        onSuccess = { "Photo saved encrypted at rest: " + it.name },
+                                                        onFailure = { it.message ?: "Photo could not be secured in private storage." }
+                                                    )
+                                                }
+                                            }
                                         }
                                         override fun onError(exception: ImageCaptureException) {
+                                            stagedFile.delete()
                                             status = "Photo capture failed. No file was reported as saved."
                                         }
                                     }
                                 )
                             } catch (failure: Exception) {
+                                stagedFile.delete()
                                 status = "Photo capture could not start."
                             }
                         },
@@ -207,9 +232,8 @@ fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
                                 recording?.stop()
                                 status = "Stopping video recording…"
                             } else {
-                                val directory = File(context.filesDir, "media")
-                                if (!directory.exists()) directory.mkdirs()
-                                val savedFile = File(directory, "video-" + System.currentTimeMillis() + ".mp4")
+                                val stagedFile = File(context.cacheDir, "spacedrive-capture-" + UUID.randomUUID() + ".mp4")
+                                val finalName = "video-" + System.currentTimeMillis() + ".mp4"
                                 try {
                                     val audioConfig = if (audioEnabled && audioGranted) {
                                         AudioConfig.create(true)
@@ -217,7 +241,7 @@ fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
                                         AudioConfig.AUDIO_DISABLED
                                     }
                                     recording = controller.startRecording(
-                                        FileOutputOptions.Builder(savedFile).build(),
+                                        FileOutputOptions.Builder(stagedFile).build(),
                                         audioConfig,
                                         ContextCompat.getMainExecutor(context)
                                     ) { event ->
@@ -229,15 +253,34 @@ fun MediaCapturePanel(emergencyStopActive: Boolean = false) {
                                             is VideoRecordEvent.Finalize -> {
                                                 isRecording = false
                                                 recording = null
-                                                status = if (event.hasError()) {
-                                                    "Video recording failed (" + event.error + ")."
+                                                if (event.hasError()) {
+                                                    stagedFile.delete()
+                                                    status = "Video recording failed (" + event.error + ")."
                                                 } else {
-                                                    "Video saved privately: " + savedFile.name
+                                                    status = "Securing video in private storage…"
+                                                    captureScope.launch(Dispatchers.IO) {
+                                                        val result = runCatching {
+                                                            PrivateFileStore.importPlaintextFile(
+                                                                context.applicationContext,
+                                                                stagedFile,
+                                                                "media",
+                                                                finalName
+                                                            )
+                                                        }
+                                                        stagedFile.delete()
+                                                        withContext(Dispatchers.Main) {
+                                                            status = result.fold(
+                                                                onSuccess = { "Video saved encrypted at rest: " + it.name },
+                                                                onFailure = { it.message ?: "Video could not be secured in private storage." }
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 } catch (failure: Exception) {
+                                    stagedFile.delete()
                                     isRecording = false
                                     recording = null
                                     status = "Video recording could not start. Check camera and microphone permissions."

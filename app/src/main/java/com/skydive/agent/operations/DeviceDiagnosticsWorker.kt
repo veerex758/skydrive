@@ -9,9 +9,11 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.skydive.agent.files.PrivateFileStore
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.withContext
 
 data class DeviceDiagnosticsFacts(
     val manufacturer: String,
@@ -79,21 +81,29 @@ class DeviceDiagnosticsWorker(
             )
 
             setProgress(workDataOf(KEY_PROGRESS to 60, KEY_STATUS to "Writing a private diagnostics report"))
-            val reportFile = withContext(Dispatchers.IO) {
-                val directory = File(applicationContext.filesDir, "operations")
-                if (!directory.exists() && !directory.mkdirs()) {
-                    throw IOException("Unable to create private operations directory.")
-                }
-                File(directory, "device-diagnostics-" + id + ".txt").apply {
-                    writeText(DeviceDiagnosticsFormatter.format(facts), Charsets.UTF_8)
+            val reportEntry = withContext(Dispatchers.IO) {
+                val stagedReport = File(
+                    applicationContext.cacheDir,
+                    "spacedrive-diagnostics-" + UUID.randomUUID() + ".txt"
+                )
+                try {
+                    stagedReport.writeText(DeviceDiagnosticsFormatter.format(facts), Charsets.UTF_8)
+                    PrivateFileStore.importPlaintextFile(
+                        applicationContext,
+                        stagedReport,
+                        "operations",
+                        "device-diagnostics-" + id + ".txt"
+                    )
+                } finally {
+                    stagedReport.delete()
                 }
             }
 
-            setProgress(workDataOf(KEY_PROGRESS to 100, KEY_STATUS to "Diagnostics saved"))
+            setProgress(workDataOf(KEY_PROGRESS to 100, KEY_STATUS to "Diagnostics saved encrypted"))
             Result.success(
                 workDataOf(
-                    KEY_REPORT_FILE to reportFile.name,
-                    KEY_STATUS to "Device diagnostics completed."
+                    KEY_REPORT_FILE to reportEntry.name,
+                    KEY_STATUS to "Device diagnostics completed and encrypted at rest."
                 )
             )
         } catch (cancelled: CancellationException) {

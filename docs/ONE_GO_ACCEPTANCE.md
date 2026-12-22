@@ -28,6 +28,7 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 - [ ] Cloud access-token signature, claims, refresh-token format and request-size tests.
 - [ ] Cloud and Android plan-dependency validation, including forward-reference rejection and blocked/verified handoff transitions.
 - [ ] Encrypted private-file backup/restore tests for wrong password, modified ciphertext, invalid ZIP paths, duplicate entries, zip bombs and collision-safe restore.
+- [ ] Android Keystore managed-file tests for multi-chunk AES-GCM, authenticated footer/tamper rejection, bounded streaming, encrypted text files, legacy migration and temporary cache import.
 - [ ] Pause/resume race tests covering cancellation-before-start, pause-during-worker-start, resume/re-enqueue, global emergency-stop and process-death while paused.
 - [x] Add a pinned Android emulator runner and instrumented Room/Keystore tests for local-note pause/resume and restart recovery; CI execution is required before this gate is accepted.
 - [ ] Broader Android instrumentation/UI tests for onboarding, camera/voice, SAF files, background scheduler and accessibility remain open.
@@ -45,7 +46,7 @@ This plan is the consolidated test pass for the 20 stages in the supplied archit
 | 07 Memory/context | Search, edit and delete notes; relevant local context improves local planning; cloud request excludes private memory. |
 | 08 Planning/execution | Ordered dependencies, approval gating, verified prerequisites, handoff attestation, WorkManager-backed local-note execution, guarded pause/resume, cancellation, retry bounds, process-death recovery and uncertain outcomes; other capability types still need generalized durable orchestration. |
 | 09 Android device control | Only supported Android API/intent handoffs; deny unsupported actions and verify permission prompts. No generic tapping or silent capture. |
-| 10 Files/storage | User-selected import/export, content search, bounded TXT/Markdown/CSV create/edit, private-bucket moves and passphrase-encrypted file backup/restore; separately validate physical restores, sensitive-folder protection and encryption-at-rest for managed media. |
+| 10 Files/storage | User-selected import/export, content search, bounded TXT/Markdown/CSV create/edit, private-bucket moves, chunked Android Keystore AES-GCM encryption-at-rest, atomic legacy migration and passphrase-encrypted file backup/restore. | Verify CI for the exact commit, large-file storage pressure, corrupted-file recovery, physical export/restore and key loss/reinstall behavior; sensitive-folder controls remain open. |
 | 11 Camera/media | Visible camera preview, explicit capture, separate audio consent, stop-on-navigation and private media storage. |
 | 12 Background work | WorkManager persistence, bounded retry, cancellation, resource constraints, visible progress and restart reconciliation; pause/resume is implemented for queued approved local-note work only, with broader worker/device tests outstanding. |
 | 13 Voice | Push-to-talk, local speech recognition where available, language/voice selection and interrupt/stop behavior. |
