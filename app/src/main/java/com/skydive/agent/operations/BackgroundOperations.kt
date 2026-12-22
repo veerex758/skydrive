@@ -7,6 +7,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
@@ -32,7 +33,7 @@ object BackgroundOperations {
         require(taskId.isNotBlank() && taskId.length <= 80) { "Task identifier is invalid." }
         require(stepId.isNotBlank() && stepId.length <= 80) { "Step identifier is invalid." }
 
-        val uniqueName = "spacedrive-local-note:$taskId:$stepId"
+        val uniqueName = localNoteWorkName(taskId, stepId)
         val request = OneTimeWorkRequestBuilder<ApprovedLocalStepWorker>()
             .setInputData(
                 workDataOf(
@@ -53,15 +54,46 @@ object BackgroundOperations {
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             uniqueName,
-            ExistingWorkPolicy.REPLACE,
+            // Never cancel an unfinished worker just because a duplicate enqueue
+            // request arrives after an activity recreation or a rapid user action.
+            ExistingWorkPolicy.KEEP,
             request
         )
+    }
+
+    fun localNoteWorkName(taskId: String, stepId: String): String =
+        "spacedrive-local-note:$taskId:$stepId"
+
+    /**
+     * Snapshot durable local-note work before task recovery runs. A still-active
+     * WorkManager request owns its matching database approval and may safely
+     * continue; all other approvals are revoked for fresh user review.
+     */
+    fun pendingApprovedLocalSteps(context: Context): Set<Pair<String, String>> {
+        val activeStates = setOf(
+            WorkInfo.State.ENQUEUED,
+            WorkInfo.State.RUNNING,
+            WorkInfo.State.BLOCKED
+        )
+        return WorkManager.getInstance(context)
+            .getWorkInfosByTag(SPACEDRIVE_OPERATION_TAG)
+            .get()
+            .asSequence()
+            .filter { it.state in activeStates }
+            .mapNotNull { workInfo ->
+                val taskId = workInfo.inputData.getString(ApprovedLocalStepWorker.KEY_TASK_ID)
+                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val stepId = workInfo.inputData.getString(ApprovedLocalStepWorker.KEY_STEP_ID)
+                    ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                taskId to stepId
+            }
+            .toSet()
     }
 
     fun cancelApprovedLocalNote(context: Context, taskId: String, stepId: String) {
         if (taskId.isBlank() || stepId.isBlank()) return
         WorkManager.getInstance(context).cancelUniqueWork(
-            "spacedrive-local-note:$taskId:$stepId"
+            localNoteWorkName(taskId, stepId)
         )
     }
 
