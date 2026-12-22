@@ -21,6 +21,7 @@ object TaskRecoveryPolicy {
     ): RecoveredTaskState? {
         val hasUnconfirmedLegacyHandoff = currentState == TaskState.COMPLETED &&
             plan.steps.any { it.status == StepStatus.HANDOFF_OPENED }
+        val hasAttemptedStep = plan.steps.any { it.status == StepStatus.ATTEMPTED }
 
         val updatedSteps = plan.steps.map { step ->
             when (step.status) {
@@ -30,7 +31,8 @@ object TaskRecoveryPolicy {
                     // is still enqueued/running/blocked. Other approvals are
                     // revoked after process death and require fresh user review.
                     val workerStillOwnsStep =
-                        currentState != TaskState.PAUSED &&
+                        !hasAttemptedStep &&
+                            currentState != TaskState.PAUSED &&
                             step.capability == CapabilityId.SAVE_LOCAL_NOTE &&
                             taskId != null &&
                             (taskId to step.id) in pendingLocalSteps
