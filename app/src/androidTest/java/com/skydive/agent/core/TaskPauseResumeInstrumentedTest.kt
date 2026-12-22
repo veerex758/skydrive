@@ -121,6 +121,50 @@ class TaskPauseResumeInstrumentedTest {
         assertEquals(StepStatus.VERIFIED, finalTask.plan.steps.single().status)
     }
 
+
+    @Test
+    fun startupRecoveryPreservesOnlyTheExactLocalWorkManagerRequest() = runBlocking {
+        val created = repository.create("Save a note in the background", localNotePlan())
+        val approved = repository.approveStep(created.id, "note-step")!!
+        val approvalHash = approved.approvedPlanHash
+
+        repository.markInterruptedTasks(
+            pendingLocalSteps = setOf(created.id to "note-step")
+        )
+
+        val preserved = repository.get(created.id)!!
+        assertEquals(TaskState.APPROVED, preserved.state)
+        assertEquals(StepStatus.APPROVED, preserved.plan.steps.single().status)
+        assertEquals(approvalHash, preserved.approvedPlanHash)
+        assertEquals(approved.approvedRevision, preserved.approvedRevision)
+
+        // The same approval is no longer trusted when WorkManager reports that
+        // the exact task/step request is not active.
+        repository.markInterruptedTasks(pendingLocalSteps = emptySet())
+
+        val revoked = repository.get(created.id)!!
+        assertEquals(TaskState.NEEDS_REVIEW, revoked.state)
+        assertEquals(StepStatus.AWAITING_APPROVAL, revoked.plan.steps.single().status)
+        assertNull(revoked.approvedRevision)
+        assertNull(revoked.approvedPlanHash)
+    }
+
+    @Test
+    fun anotherPendingWorkRequestCannotPreserveThisTasksApproval() = runBlocking {
+        val created = repository.create("Save a private note", localNotePlan())
+        repository.approveStep(created.id, "note-step")
+
+        repository.markInterruptedTasks(
+            pendingLocalSteps = setOf("a-different-task" to "note-step")
+        )
+
+        val recovered = repository.get(created.id)!!
+        assertEquals(TaskState.NEEDS_REVIEW, recovered.state)
+        assertEquals(StepStatus.AWAITING_APPROVAL, recovered.plan.steps.single().status)
+        assertNull(recovered.approvedRevision)
+        assertNull(recovered.approvedPlanHash)
+    }
+
     @Test
     fun processRestartReturnsPausedApprovalToReviewInsteadOfAutoResuming() = runBlocking {
         val created = repository.create("Save a note after review", localNotePlan())
