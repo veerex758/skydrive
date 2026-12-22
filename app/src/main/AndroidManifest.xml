@@ -40,6 +40,24 @@
             </intent-filter>
         </activity>
         <service
+            android:name=".SpaceDriveVoiceInteractionService"
+            android:label="SpaceDrive"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:process=":voice_interaction"
+            android:exported="true">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SpaceDriveVoiceInteractionSessionService"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:process=":voice_session"
+            android:exported="true" />
+        <service
             android:name=".SpaceDriveQuickSettingsTileService"
             android:label="SpaceDrive"
             android:icon="@drawable/ic_spacedrive_tile"
