@@ -1298,6 +1298,21 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun resolveUncertainStep(taskId: String, stepId: String, completed: Boolean) {
+        if (blockIfStopped()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.resolveUncertainStep(taskId, stepId, completed) }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            planningError = failure.message
+                                ?: "The interrupted action outcome could not be recorded."
+                        )
+                    }
+                }
+        }
+    }
+
     fun confirmHandoffOutcome(taskId: String, stepId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.confirmHandoffOutcome(taskId, stepId) }
