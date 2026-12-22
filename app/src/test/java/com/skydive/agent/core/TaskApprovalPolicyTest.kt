@@ -15,6 +15,24 @@ class TaskApprovalPolicyTest {
         status = status
     )
 
+
+    @Test
+    fun anUnverifiedHandoffOrUncertainAttemptAlsoBlocksAnotherStep() {
+        listOf(
+            StepStatus.APPROVED,
+            StepStatus.ATTEMPTED,
+            StepStatus.UNKNOWN,
+            StepStatus.HANDOFF_OPENED
+        ).forEach { status ->
+            assertFalse(
+                "Another action must wait while a step is $status",
+                TaskApprovalPolicy.canApproveNextStep(
+                    listOf(step("active", status), step("next", StepStatus.AWAITING_APPROVAL))
+                )
+            )
+        }
+    }
+
     @Test
     fun taskCanApproveNextStepOnlyWhenNoStepIsAlreadyApproved() {
         assertTrue(TaskApprovalPolicy.canApproveNextStep(
