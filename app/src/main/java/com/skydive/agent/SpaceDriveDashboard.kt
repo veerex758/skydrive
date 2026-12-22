@@ -93,6 +93,8 @@ fun SpaceDriveDashboard(
             Spacer(Modifier.width(6.dp))
             Text(
                 when {
+                    state.emergencyStopActive || !state.safetyReady -> "SAFETY STOP"
+                    state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "CLOUD ROUTING"
                     state.modelLoaded -> "LOCAL READY"
                     canPlan -> "LIGHTWEIGHT READY"
                     else -> "STANDBY"
@@ -106,6 +108,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "EMERGENCY STOP ACTIVE"
             !state.safetyReady -> "SAFETY CHECK REQUIRED"
             state.planning -> "PLANNING REQUEST"
+            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "CLOUD ROUTING ENABLED"
             state.modelLoaded -> "ON-DEVICE MODEL READY"
             canPlan -> "OFFLINE WORKFLOWS READY"
             else -> "ASSISTANT STANDBY"
@@ -114,6 +117,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "SpaceDrive is stopped"
             !state.safetyReady -> "Assistant safety is not ready"
             state.planning -> "Preparing your task"
+            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "Cloud-only planning is enabled"
             state.modelLoaded -> "Local intelligence is loaded"
             canPlan -> "Local task support is ready"
             else -> "Choose an available AI mode"
@@ -122,6 +126,7 @@ fun SpaceDriveDashboard(
             state.emergencyStopActive -> "No new plans or approved actions can start until you explicitly resume the assistant."
             !state.safetyReady -> state.safetyStatus
             state.planning -> "SpaceDrive is interpreting this request. You can stop planning at any time."
+            state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY && canPlan -> "The task request is sent to the optional cloud planner. Local notes, files, saved memory and screen content are not included."
             state.modelLoaded -> "The model is running on this phone. Requests stay local unless you separately enable cloud AI."
             canPlan -> "The full model is not loaded. A narrow set of deterministic workflows remains available offline."
             else -> "Cloud-only mode is selected, but cloud access is not enabled. Change the mode in Tools and device."
@@ -237,23 +242,28 @@ fun SpaceDriveDashboard(
             colors = CardDefaults.cardColors(containerColor = SpacePanelRaised)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ask SpaceDrive", color = SpaceText, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = request,
-                    onValueChange = { request = it },
-                    modifier = Modifier.fillMaxWidth().testTag("assistant-request-input"),
-                    minLines = 2,
-                    maxLines = 4,
-                    placeholder = { Text("What would you like me to do?", color = SpaceMuted) },
-                    shape = RoundedCornerShape(14.dp)
-                )
+                Text("Speak or type a task", color = SpaceText, fontWeight = FontWeight.SemiBold)
                 VoiceInputButton(
                     onTranscript = { request = it },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = state.safetyReady && !state.emergencyStopActive
                 )
                 Text(
-                    "Voice transcription stays on this device when supported. Review the text before creating a plan.",
+                    "Voice starts only when you tap Speak. Transcription stays on this device when supported; review it before creating a plan.",
+                    color = SpaceMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                OutlinedTextField(
+                    value = request,
+                    onValueChange = { request = it },
+                    modifier = Modifier.fillMaxWidth().testTag("assistant-request-input"),
+                    minLines = 2,
+                    maxLines = 4,
+                    placeholder = { Text("Or type what you need…", color = SpaceMuted) },
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Text(
+                    "Review the request before creating a plan.",
                     color = SpaceMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
