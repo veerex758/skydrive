@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
 private enum class Destination(val label: String, val icon: ImageVector) {
     ASSISTANT("Assistant", Icons.Outlined.ChatBubbleOutline),
     TASKS("Tasks", Icons.Outlined.TaskAlt),
+    TOOLS("Tools", Icons.Outlined.MoreHoriz),
     MODELS("Models", Icons.Outlined.Memory),
     LIVE("Live", Icons.Outlined.PlayCircleOutline),
     ACTIVITY("Activity", Icons.Outlined.History),
@@ -212,9 +214,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 listOf(
                     Destination.ASSISTANT,
                     Destination.TASKS,
-                    Destination.MODELS,
-                    Destination.LIVE,
-                    Destination.ACTIVITY
+                    Destination.TOOLS
                 ).forEach { destination ->
                     NavigationBarItem(
                         modifier = Modifier.testTag(
@@ -240,10 +240,15 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
                 onOpenTasks = { selected = Destination.TASKS.name },
+                onOpenTools = { selected = Destination.TOOLS.name }
+            )
+            Destination.TOOLS -> ToolsScreen(
+                Modifier.padding(padding),
                 onOpenModels = { selected = Destination.MODELS.name },
+                onOpenLive = { selected = Destination.LIVE.name },
                 onOpenActivity = { selected = Destination.ACTIVITY.name },
-                onOpenSettings = { selected = Destination.SETTINGS.name },
-                onOpenCode = { selected = Destination.CODE.name }
+                onOpenCode = { selected = Destination.CODE.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.TASKS -> TasksScreen(
                 Modifier.padding(padding),
@@ -1907,6 +1912,113 @@ private fun DefaultAssistantRolePanel() {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolsScreen(
+    modifier: Modifier,
+    onOpenModels: () -> Unit,
+    onOpenLive: () -> Unit,
+    onOpenActivity: () -> Unit,
+    onOpenCode: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        PageHeading(
+            "SECONDARY CAPABILITIES",
+            "Tools and device",
+            "SpaceDrive is the assistant. These panels configure the tools and capabilities it can use. They do not run actions on their own."
+        )
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("ON-DEVICE INTELLIGENCE")
+                Text("Local model library", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Install, import, load or benchmark the model available on this phone. The lightweight offline planner remains available where supported.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
+                    Text("Manage local models")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("PHONE CAPABILITIES")
+                Text("Camera, files and operations", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Visible camera capture, private files, diagnostics and approved local background work.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenLive, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open device operations")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("PRIVATE CONTEXT")
+                Text("Memory and activity", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Review saved memories, private notes, task history and security events. This information remains local unless you explicitly enable encrypted sync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenActivity, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open memory and activity")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("ADVANCED TOOL")
+                Text("Coding workspace", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "An optional, isolated coding tool. It is not the assistant's main experience.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenCode, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open coding workspace")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("INTEGRATIONS & PRIVACY")
+                Text("Accounts, cloud and permissions", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Optional cloud consent, connected account, device pairing, encrypted sync, system assistant preference and app permissions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open control centre")
+                }
             }
         }
     }
