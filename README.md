@@ -36,11 +36,11 @@ SpaceDrive is a native Android on-device operating assistant. It is built around
 - User-managed private memory supports Preference, Project, Fact and Instruction categories, create/edit/delete, encrypted Room storage, and end-to-end encrypted sync as the Supabase preference entity type
 - Passphrase-encrypted application-data backup includes tasks, private notes and saved memories; restore creates new encrypted records and clears pending approvals. Account/device credentials, audit history and media are intentionally excluded (media has its own file backup).
 - Private notes can be edited and deleted, with encrypted sync tombstones and audit events
-- Restart recovery returns approved-but-unattempted steps to review and marks attempted steps uncertain, invalidating prior approval hashes
+- Startup recovery reconciles encrypted Room task state with WorkManager: an exact active local-note worker may retain its approval, stale unqueued approvals return to review, and attempted external actions become uncertain; task execution permits only one unresolved approved step at a time
 - Queued approved local-note background work can be paused and resumed with the same approval hash; work that has started or handed off is never represented as safely paused
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
-- User-started on-device speech recognition and offline TTS when an installed local voice exists; the system-assistant compatibility recognizer does not capture audio
+- User-started on-device speech recognition with one-session-at-a-time capture, live partial transcripts, explicit finish/cancel and lifecycle cleanup; offline TTS uses an installed local voice when available; the system-assistant compatibility recognizer does not capture audio
 - Quick Settings summon tile and opt-in Android system-assistant session; both open a visible SpaceDrive surface and leave microphone activation to the user inside the app
 - CameraX photo/video capture with visible preview, microphone audio off by default and app-private media storage
 - WorkManager-backed diagnostics with progress, cancellation and private report output
