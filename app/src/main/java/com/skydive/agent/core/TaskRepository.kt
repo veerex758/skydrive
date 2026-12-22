@@ -620,6 +620,11 @@ class TaskRepository(
         require(validTransition) {
             "Invalid step status transition: " + matchingStep.status + " -> " + status
         }
+        if (status == StepStatus.REJECTED) {
+            require(TaskApprovalPolicy.canChangePendingSteps(current.plan.steps)) {
+                "Resolve the currently active or uncertain step before rejecting another step."
+            }
+        }
         val updatedPlan = current.plan.copy(
             steps = current.plan.steps.map { step ->
                 if (step.id == stepId) step.copy(status = status, resultMessage = message) else step
@@ -811,6 +816,9 @@ class TaskRepository(
         val current = entity.toDomain()
         require(current.state == TaskState.NEEDS_REVIEW) {
             "A plan can only be edited before any step has been approved."
+        }
+        require(TaskApprovalPolicy.canChangePendingSteps(current.plan.steps)) {
+            "Resolve the currently active or uncertain step before editing this plan."
         }
         val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
             ?: return@withTransaction null
