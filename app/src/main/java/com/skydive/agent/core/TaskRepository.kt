@@ -850,7 +850,7 @@ class TaskRepository(
         require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
             "This task is not awaiting an approved step."
         }
-        require(current.plan.steps.none { it.status == StepStatus.APPROVED }) {
+        require(TaskApprovalPolicy.canApproveNextStep(current.plan.steps)) {
             "Finish or review the already approved step before approving another action in this task."
         }
         val step = current.plan.steps.firstOrNull {
