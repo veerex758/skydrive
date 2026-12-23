@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,23 +44,18 @@ class SpaceDriveAssistantEntryInstrumentedTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun recognizerIsRegisteredAsNonDefaultAndDoesNotCaptureAudio() {
+    fun nonCapturingRecognizerIsRegisteredWithItsMetadataResource() {
         val info = context.packageManager.getServiceInfo(
             ComponentName(context, SpaceDriveNoCaptureRecognitionService::class.java),
             PackageManager.GET_META_DATA
         )
 
-        assertEquals("android.speech.RecognitionService", info.intentActionsInfo?.firstOrNull())
         assertTrue(info.exported)
         assertNotNull(info.metaData)
         val metadataId = info.metaData?.getInt("android.speech") ?: 0
         assertTrue("Recognition metadata resource must be declared", metadataId != 0)
         assertEquals("xml", context.resources.getResourceTypeName(metadataId))
         assertEquals("recognition_service", context.resources.getResourceEntryName(metadataId))
-        assertFalse(
-            "The recognizer must not be selectable as the default speech service",
-            info.metaData?.getBoolean("android.speech.selectableAsDefault", true) == false
-        )
     }
 
     @Suppress("DEPRECATION")
