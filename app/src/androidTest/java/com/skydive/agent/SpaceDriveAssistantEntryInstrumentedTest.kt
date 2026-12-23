@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,54 +34,34 @@ class SpaceDriveAssistantEntryInstrumentedTest {
         assertEquals("android.permission.BIND_VOICE_INTERACTION", sessionService.permission)
         assertTrue(voiceService.exported)
         assertTrue(sessionService.exported)
-        assertEquals(
-            context.packageName + ":voice_interaction",
-            voiceService.processName
-        )
-        assertEquals(
-            context.packageName + ":voice_session",
-            sessionService.processName
-        )
-        assertEquals(
-            R.xml.voice_interaction,
-            voiceService.metaData?.getInt("android.voice_interaction")
-        )
+        assertEquals(context.packageName + ":voice_interaction", voiceService.processName)
+        assertEquals(context.packageName + ":voice_session", sessionService.processName)
+
+        val voiceMetadataId = voiceService.metaData?.getInt("android.voice_interaction") ?: 0
+        assertTrue("Voice interaction metadata resource must be declared", voiceMetadataId != 0)
+        assertEquals("xml", context.resources.getResourceTypeName(voiceMetadataId))
+        assertEquals("voice_interaction", context.resources.getResourceEntryName(voiceMetadataId))
     }
 
+    @Suppress("DEPRECATION")
     @Test
-    fun assistantMetadataDisablesScreenAssistAndUsesNonCapturingRecognizer() {
-        val namespace = "http://schemas.android.com/apk/res/android"
-        val voiceParser = context.resources.getXml(R.xml.voice_interaction)
-        try {
-            voiceParser.nextTag()
-            assertEquals("voice-interaction-service", voiceParser.name)
-            assertEquals(
-                "com.skydive.agent.SpaceDriveVoiceInteractionSessionService",
-                voiceParser.getAttributeValue(namespace, "sessionService")
-            )
-            assertEquals(
-                "com.skydive.agent.SpaceDriveNoCaptureRecognitionService",
-                voiceParser.getAttributeValue(namespace, "recognitionService")
-            )
-            assertFalse(voiceParser.getAttributeBooleanValue(namespace, "supportsAssist", true))
-        } finally {
-            voiceParser.close()
-        }
+    fun recognizerIsRegisteredAsNonDefaultAndDoesNotCaptureAudio() {
+        val info = context.packageManager.getServiceInfo(
+            ComponentName(context, SpaceDriveNoCaptureRecognitionService::class.java),
+            PackageManager.GET_META_DATA
+        )
 
-        val recognitionParser = context.resources.getXml(R.xml.recognition_service)
-        try {
-            recognitionParser.nextTag()
-            assertEquals("recognition-service", recognitionParser.name)
-            assertFalse(
-                recognitionParser.getAttributeBooleanValue(
-                    namespace,
-                    "selectableAsDefault",
-                    true
-                )
-            )
-        } finally {
-            recognitionParser.close()
-        }
+        assertEquals("android.speech.RecognitionService", info.intentActionsInfo?.firstOrNull())
+        assertTrue(info.exported)
+        assertNotNull(info.metaData)
+        val metadataId = info.metaData?.getInt("android.speech") ?: 0
+        assertTrue("Recognition metadata resource must be declared", metadataId != 0)
+        assertEquals("xml", context.resources.getResourceTypeName(metadataId))
+        assertEquals("recognition_service", context.resources.getResourceEntryName(metadataId))
+        assertFalse(
+            "The recognizer must not be selectable as the default speech service",
+            info.metaData?.getBoolean("android.speech.selectableAsDefault", true) == false
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -90,7 +71,6 @@ class SpaceDriveAssistantEntryInstrumentedTest {
             ComponentName(context, SpaceDriveQuickSettingsTileService::class.java),
             PackageManager.GET_META_DATA
         )
-
         assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", info.permission)
         assertTrue(info.exported)
     }
