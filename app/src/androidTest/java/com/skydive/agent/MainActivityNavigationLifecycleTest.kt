@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,19 +43,27 @@ class MainActivityNavigationLifecycleTest {
             composeRule.onNodeWithText("Quick actions")
                 .performScrollTo().assertIsDisplayed()
 
-            val workflows = listOf(
-                Triple("private-note", "Revise algebra before Friday", "Save note Revise algebra before Friday"),
-                Triple("find-a-place", "a pharmacy in Wuse 2", "Search Maps for a pharmacy in Wuse 2"),
-                Triple("prepare-a-call", "08012345678", "Open dialer 08012345678"),
-                Triple("set-an-alarm", "07:30 for morning study", "Set alarm 07:30 for morning study"),
-                Triple("open-a-link", "example.com", "Open https://example.com")
+            data class WorkflowCase(
+                val id: String,
+                val prefix: String,
+                val sample: String,
+                val expectedRequest: String
             )
-            workflows.forEach { (id, sample, expectedRequest) ->
-                composeRule.onNodeWithTag("workflow-$id")
+            val workflows = listOf(
+                WorkflowCase("private-note", "Save note ", "Revise algebra before Friday", "Save note Revise algebra before Friday"),
+                WorkflowCase("find-a-place", "Search Maps for ", "a pharmacy in Wuse 2", "Search Maps for a pharmacy in Wuse 2"),
+                WorkflowCase("prepare-a-call", "Open dialer ", "08012345678", "Open dialer 08012345678"),
+                WorkflowCase("set-an-alarm", "Set alarm ", "07:30 for morning study", "Set alarm 07:30 for morning study"),
+                WorkflowCase("open-a-link", "Open https://", "example.com", "Open https://example.com")
+            )
+            workflows.forEach { workflow ->
+                composeRule.onNodeWithTag("workflow-${workflow.id}")
                     .performScrollTo().performClick()
                 composeRule.onNodeWithTag("assistant-request-input")
-                    .performScrollTo().performTextInput(sample)
-                    .assertTextEquals(expectedRequest)
+                    .performScrollTo()
+                    .performTextInputSelection(TextRange(workflow.prefix.length))
+                    .performTextInput(workflow.sample)
+                    .assertTextEquals(workflow.expectedRequest)
             }
 
             // Assistant, Tasks and Tools are the three actual primary
