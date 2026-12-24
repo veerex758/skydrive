@@ -237,6 +237,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
     ) { padding ->
         when (Destination.valueOf(selected)) {
             Destination.ASSISTANT -> SpaceDriveDashboard(
+                modifier = Modifier.padding(padding),
                 state = state,
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
