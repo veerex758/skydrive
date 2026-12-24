@@ -108,6 +108,23 @@ class DeviceIntelligenceAdaptiveRuntimeInstrumentedTest {
     }
 
     @Test
+    fun freshProfileAfterMemoryRecoveryCanReenableLocalGenerativeExecution() {
+        val sameHardwareLowMemory = profile(availableRamMb = 685L)
+        val recoveredHeadroom = sameHardwareLowMemory.copy(availableRamMb = 6_000L)
+
+        val before = DeviceProfiler.assess(sameHardwareLowMemory)
+        val after = DeviceProfiler.assess(recoveredHeadroom)
+
+        assertTrue(before.canInstallLocalModel)
+        assertFalse(before.canRunLocalGenerativeModel)
+        assertTrue(after.canInstallLocalModel)
+        assertTrue("A fresh profile must re-evaluate current headroom, not retain a low-memory block.",
+            after.canRunLocalGenerativeModel)
+        assertEquals(AdaptiveRuntimeTier.PERFORMANCE, after.modelSelection.tier)
+        assertEquals(before.cpuRuntimeSupported, after.cpuRuntimeSupported)
+    }
+
+    @Test
     fun strongerDeviceSelectsLargestSupportedContextAndCanRunGenerativeLocalModel() {
         val capable = profile(
             availableRamMb = 6_000L,
