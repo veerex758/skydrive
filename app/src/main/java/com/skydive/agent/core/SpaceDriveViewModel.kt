@@ -65,9 +65,10 @@ data class SpaceDriveUiState(
     val modelInstalled: Boolean = false,
     val modelLoaded: Boolean = false,
     val modelBusy: Boolean = false,
-    val localModelHardwareSupported: Boolean = false,
+    val localModelInstallEligible: Boolean = false,
     val localModelLoadEligible: Boolean = false,
     val localModelEligibilityReason: String = "Device capabilities have not yet been assessed.",
+    val localModelAcquisitionBlockReason: String = "",
     val modelStatus: String = "Local model not installed",
     val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTOMATIC,
     val cloudAiEnabled: Boolean = false,
@@ -275,13 +276,14 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update {
                     it.copy(
                         deviceReport = profile.asReport(),
-                        localModelHardwareSupported = assessment.canInstallLocalModel,
+                        localModelInstallEligible = assessment.canInstallLocalModel,
                         localModelLoadEligible = localModel.isLoaded || assessment.canRunLocalGenerativeModel,
                         localModelEligibilityReason = if (localModel.isLoaded) {
                             "The verified local model is loaded. SpaceDrive continues to monitor memory pressure."
                         } else {
                             assessment.reason
-                        }
+                        },
+                        localModelAcquisitionBlockReason = assessment.acquisitionBlockReason.orEmpty()
                     )
                 }
             }
@@ -289,9 +291,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update {
                     it.copy(
                         deviceReport = "Device profile unavailable: " + (failure.message ?: "unknown error"),
-                        localModelHardwareSupported = false,
+                        localModelInstallEligible = false,
                         localModelLoadEligible = localModel.isLoaded,
-                        localModelEligibilityReason = "Device diagnostics are unavailable. SpaceDrive will not start a new local model load."
+                        localModelEligibilityReason = "Device diagnostics are unavailable. SpaceDrive will not start a new local model load.",
+                        localModelAcquisitionBlockReason = "Device diagnostics are unavailable. SpaceDrive will not download or import a local model."
                     )
                 }
             }
@@ -311,9 +314,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     deviceReport = profile.asReport(),
-                    localModelHardwareSupported = assessment.canInstallLocalModel,
+                    localModelInstallEligible = assessment.canInstallLocalModel,
                     localModelLoadEligible = assessment.canRunLocalGenerativeModel,
-                    localModelEligibilityReason = assessment.reason
+                    localModelEligibilityReason = assessment.reason,
+                    localModelAcquisitionBlockReason = assessment.acquisitionBlockReason.orEmpty()
                 )
             }
             if (blockReason != null) {
@@ -346,9 +350,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     deviceReport = profile.asReport(),
-                    localModelHardwareSupported = assessment.canInstallLocalModel,
+                    localModelInstallEligible = assessment.canInstallLocalModel,
                     localModelLoadEligible = assessment.canRunLocalGenerativeModel,
-                    localModelEligibilityReason = assessment.reason
+                    localModelEligibilityReason = assessment.reason,
+                    localModelAcquisitionBlockReason = assessment.acquisitionBlockReason.orEmpty()
                 )
             }
             if (blockReason != null) {
@@ -487,9 +492,10 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     deviceReport = profile.asReport(),
-                    localModelHardwareSupported = assessment.canInstallLocalModel,
+                    localModelInstallEligible = assessment.canInstallLocalModel,
                     localModelLoadEligible = assessment.canRunLocalGenerativeModel,
-                    localModelEligibilityReason = assessment.reason
+                    localModelEligibilityReason = assessment.reason,
+                    localModelAcquisitionBlockReason = assessment.acquisitionBlockReason.orEmpty()
                 )
             }
             if (!assessment.canRunLocalGenerativeModel) {
