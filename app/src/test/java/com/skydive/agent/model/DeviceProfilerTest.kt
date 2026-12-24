@@ -91,7 +91,7 @@ class DeviceProfilerTest {
     }
 
     @Test
-    fun 685MbAvailableSelectsLightweightNowWithoutMarkingHardwarePermanentlyIncompatible() {
+    fun lowMemorySnapshotAt685MbSelectsLightweightWithoutPermanentHardwareBlock() {
         val constrained = profile(
             availableRamMb = 685L,
             totalRamMb = 4096L,
