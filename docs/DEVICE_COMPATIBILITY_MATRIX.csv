@@ -1,5 +1,5 @@
-brand_group,manufacturer,exact_model_sku,android_release,android_api,vendor_skin_build,security_patch,abi,soc,physical_ram_gb,free_storage_gb,app_commit,apk_sha256,local_model_mode,offline_workflows_passed,security_suite_passed,crash_anr_result,thermal_result,battery_result,evidence_link,status,notes
-TECNO,,,,,,,,,,,,,,,,,,,,NOT_TESTED,
-Infinix,Infinix,X6525D,14,,,,,,,,,,,NOT_TESTED,,,,,,NOT_TESTED,Previously documented target handset; must retest exact candidate build
-Samsung,,,,,,,,,,,,,,,,,,,,NOT_TESTED,
-Other supported Android,,,,,,,,,,,,,,,,,,,,NOT_TESTED,
+brand_group,manufacturer,exact_model_sku,android_release,android_api,vendor_skin_build,security_patch,abi,soc,physical_ram_gb,free_storage_gb,app_commit,apk_sha256,local_model_mode,offline_workflows_passed,security_suite_passed,crash_anr_result,thermal_result,battery_result,evidence_link,status,notes,total_ram_mb,available_ram_mb_at_assessment,android_low_memory_state,android_low_memory_threshold_mb,app_process_bitness,processor_count,thermal_status_at_assessment,selected_execution_strategy,selected_context_tokens,model_load_ms,first_token_latency_ms,peak_app_pss_mb
+TECNO,,,,,,,,,,,,,,,,,,,,NOT_TESTED,,,,,,,,,,,,,
+Infinix,Infinix,X6525D,14,,,,,,,,,,,NOT_TESTED,,,,,,NOT_TESTED,Previously documented target handset; an earlier memory assessment reported ~685 MB available RAM. This is not a Phase 2 measurement and must be rechecked on the exact candidate build,,~685,,,,,,,,,,
+Samsung,,,,,,,,,,,,,,,,,,,,NOT_TESTED,,,,,,,,,,,,,
+Other supported Android,,,,,,,,,,,,,,,,,,,,NOT_TESTED,,,,,,,,,,,,,

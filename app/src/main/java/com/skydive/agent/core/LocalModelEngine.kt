@@ -97,9 +97,12 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
                 IllegalStateException("Android memory diagnostics are unavailable; the local model was not loaded.", it)
             )
         }
-        val recommendation = DeviceProfiler.runtimeSelection(profile)
+        val assessment = DeviceProfiler.assess(profile)
+        val recommendation = assessment.modelSelection
         val availableContext = recommendation.contextTokens
-            ?: return@withContext Result.failure(IllegalStateException(recommendation.reason))
+        if (!assessment.canRunLocalGenerativeModel || availableContext == null) {
+            return@withContext Result.failure(IllegalStateException(assessment.reason))
+        }
         val effectiveContext = minOf(maxContextTokens, availableContext)
 
         val started = SystemClock.elapsedRealtime()
@@ -185,6 +188,15 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
     ): Result<ModelGeneration> = withContext(dispatcher) {
         val loadedEngine = engine
             ?: return@withContext Result.failure(IllegalStateException("Load a local model first."))
+
+        val pressureAtStart = currentMemoryPressureReason()
+        if (pressureAtStart != null) {
+            engine = null
+            runCatching { loadedEngine.close() }
+            return@withContext Result.failure(
+                IllegalStateException(pressureAtStart + " SpaceDrive unloaded the local model before generation.")
+            )
+        }
 
         var conversation: Conversation? = null
         var completed = false

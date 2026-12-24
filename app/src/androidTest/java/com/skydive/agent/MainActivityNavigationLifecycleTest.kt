@@ -4,17 +4,21 @@ import android.content.Context
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.skydive.agent.core.EverydayWorkflowCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,28 +46,75 @@ class MainActivityNavigationLifecycleTest {
             composeRule.onNodeWithText("Quick actions")
                 .performScrollTo().assertIsDisplayed()
 
-            data class WorkflowCase(
-                val id: String,
-                val prefix: String,
-                val sample: String,
-                val expectedRequest: String
-            )
-            val workflows = listOf(
-                WorkflowCase("private-note", "Save note ", "Revise algebra before Friday", "Save note Revise algebra before Friday"),
-                WorkflowCase("find-a-place", "Search Maps for ", "a pharmacy in Wuse 2", "Search Maps for a pharmacy in Wuse 2"),
-                WorkflowCase("prepare-a-call", "Open dialer ", "08012345678", "Open dialer 08012345678"),
-                WorkflowCase("set-an-alarm", "Set alarm ", "07:30 for morning study", "Set alarm 07:30 for morning study"),
-                WorkflowCase("open-a-link", "Open https://", "example.com", "Open https://example.com")
-            )
-            workflows.forEach { workflow ->
+            // Read the canonical workflow catalog instead of maintaining a
+            // second list of ids, prefixes and sample requests in this test.
+            // This keeps the UI acceptance assertions aligned with the exact
+            // prompt each production quick-action chip inserts.
+            EverydayWorkflowCatalog.initial.forEach { workflow ->
                 composeRule.onNodeWithTag("workflow-${workflow.id}")
-                    .performScrollTo().performClick()
-                val requestInput = composeRule.onNodeWithTag("assistant-request-input")
                     .performScrollTo()
-                requestInput.assertTextContains(workflow.prefix.trim())
-                requestInput.performTextReplacement(workflow.expectedRequest)
-                requestInput.assertTextEquals(workflow.expectedRequest)
+                    .assertIsDisplayed()
+                    .assertHasClickAction()
+                    // Exercise the same pointer path as a real tap. The
+                    // semantics action was present but did not select the
+                    // workflow in the hosted emulator acceptance run.
+                    .performTouchInput { click() }
+
+                composeRule.waitForIdle()
+                val requestInput = composeRule.onNodeWithTag("assistant-request-input")
+
+                // First prove the click selected the workflow. This distinguishes
+                // a missed click from a failure to propagate the selected prompt.
+                val descriptionVisible = runCatching {
+                    composeRule.waitUntil(timeoutMillis = 5_000) {
+                        runCatching {
+                            composeRule.onNodeWithText(workflow.description).fetchSemanticsNode()
+                            true
+                        }.getOrDefault(false)
+                    }
+                    true
+                }.getOrDefault(false)
+
+                if (!descriptionVisible) {
+                    val observedRequest = runCatching {
+                        requestInput.fetchSemanticsNode().config.toString()
+                    }.getOrNull()
+                    assertTrue(
+                        "Clicking workflow '${workflow.id}' did not display its selected description. " +
+                            "Request field semantics: $observedRequest",
+                        descriptionVisible
+                    )
+                }
+
+                // Verify the inserted prefix from Compose state without
+                // focusing the field. Opening the keyboard here would cover
+                // later quick-action chips while this test iterates the list.
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    runCatching {
+                        requestInput.fetchSemanticsNode()
+                            .config[SemanticsProperties.EditableText].text == workflow.promptPrefix
+                    }.getOrDefault(false)
+                }
+                val insertedRequest = requestInput.fetchSemanticsNode()
+                    .config[SemanticsProperties.EditableText].text
+                assertEquals(
+                    "Workflow '${workflow.id}' should insert its prompt prefix into the editable request field.",
+                    workflow.promptPrefix,
+                    insertedRequest
+                )
             }
+
+            // Exercise editable request entry only after every quick-action
+            // chip has been tested, so the software keyboard cannot obscure
+            // the remaining workflow buttons.
+            val finalWorkflow = EverydayWorkflowCatalog.initial.last()
+            val requestInput = composeRule.onNodeWithTag("assistant-request-input")
+            requestInput.performScrollTo()
+            requestInput.performTextReplacement(finalWorkflow.exampleRequest)
+            composeRule.waitForIdle()
+            val replacedRequest = requestInput.fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text
+            assertEquals(finalWorkflow.exampleRequest, replacedRequest)
 
             // Assistant, Tasks and Tools are the three actual primary
             // destinations. Models, Live and Activity are secondary panels.
