@@ -57,6 +57,8 @@ data class DeviceProfile(
             appendLine("Android low-RAM device flag: " + isLowRamDevice)
             appendLine("CPU ABI supported by bundled LiteRT-LM runtime: " + assessment.cpuRuntimeSupported)
             appendLine("Physical RAM can support the smallest context in principle: " + assessment.totalRamCanSupportSmallestContext)
+            appendLine("Can install/import local model: " + assessment.canInstallLocalModel)
+            assessment.acquisitionBlockReason?.let { appendLine("Model acquisition blocker: " + it) }
             appendLine("Can load local generation now: " + assessment.canRunLocalGenerativeModel)
             appendLine("Recommended local strategy: " + assessment.recommendedLocalExecution)
             appendLine("Total physical RAM: " + totalRamMb + " MB")
