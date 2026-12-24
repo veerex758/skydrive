@@ -63,7 +63,8 @@ fun SpaceDriveDashboard(
     onOpenTasks: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenModels: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var request by rememberSaveable { mutableStateOf("") }
     var selectedWorkflowId by rememberSaveable { mutableStateOf("") }
@@ -79,7 +80,7 @@ fun SpaceDriveDashboard(
     }
 
     Column(
-        Modifier.fillMaxSize().background(SpaceNavy).verticalScroll(rememberScrollState())
+        modifier.fillMaxSize().background(SpaceNavy).verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
