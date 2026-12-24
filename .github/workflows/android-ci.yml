@@ -267,8 +267,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             echo "::group::Adaptive device intelligence acceptance tests"
-            gradle --no-daemon --stacktrace connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=com.skydive.agent.core.DeviceIntelligenceAdaptiveRuntimeInstrumentedTest
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.skydive.agent.core.DeviceIntelligenceAdaptiveRuntimeInstrumentedTest
             echo "::endgroup::"
             echo "::group::Complete Android instrumentation suite"
             gradle --no-daemon --stacktrace connectedDebugAndroidTest
