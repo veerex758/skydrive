@@ -900,7 +900,7 @@ private fun ModelsScreen(
             if (!state.localModelLoadEligible) {
                 StatusPanel(
                     "Adaptive local runtime",
-                    state.localModelEligibilityReason + " This is a current headroom decision, not necessarily a permanent device limitation. Refresh diagnostics after closing other apps or allowing the phone to cool. Qwen3 will not load until a fresh check passes.",
+                    state.localModelEligibilityReason + " Memory, thermal and storage conditions may change, so refresh diagnostics after closing apps, freeing storage or allowing the phone to cool. An unsupported runtime ABI or insufficient total physical RAM cannot be fixed by refreshing. Qwen3 will not load until a fresh check passes.",
                     "LIGHTWEIGHT MODE NOW"
                 )
             }
