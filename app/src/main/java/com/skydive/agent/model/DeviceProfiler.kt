@@ -126,10 +126,16 @@ data class DeviceCapabilityAssessment(
                 "This device reports " + totalPhysicalRamMb +
                     " MB total physical RAM, below the estimated " +
                     minimumModelRamMb + " MB minimum required for the smallest Qwen3 profile including Android reserve."
+            else -> modelSelection.reason
+        }
+
+    val acquisitionBlockReason: String?
+        get() = when {
+            !cpuRuntimeSupported || !totalRamCanSupportSmallestContext -> reason
             !storageCanInstallModel ->
                 "SpaceDrive requires at least " + DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB +
                     " MB free storage to download/import and verify the local model."
-            else -> modelSelection.reason
+            else -> null
         }
 }
 
@@ -268,12 +274,7 @@ object DeviceProfiler {
      * model file can be stored for a later eligible moment.
      */
     fun modelAcquisitionBlockReason(profile: DeviceProfile): String? {
-        val assessment = assess(profile)
-        if (!assessment.cpuRuntimeSupported ||
-            !assessment.totalRamCanSupportSmallestContext ||
-            !assessment.storageCanInstallModel
-        ) return assessment.reason
-        return null
+        return assess(profile).acquisitionBlockReason
     }
 
     fun modelDownloadBlockReason(profile: DeviceProfile): String? {
