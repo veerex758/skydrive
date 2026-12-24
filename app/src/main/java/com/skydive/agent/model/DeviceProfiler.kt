@@ -121,7 +121,7 @@ data class DeviceCapabilityAssessment(
     val reason: String
         get() = when {
             !cpuRuntimeSupported ->
-                "No supported CPU ABI was detected for the LiteRT-LM runtime bundled with this build."
+                "The app process is not using a compatible 64-bit CPU ABI for the LiteRT-LM runtime bundled with this build."
             !totalRamCanSupportSmallestContext ->
                 "This device reports " + totalPhysicalRamMb +
                     " MB total physical RAM, below the estimated " +
@@ -230,7 +230,8 @@ object DeviceProfiler {
     }
 
     fun assess(profile: DeviceProfile): DeviceCapabilityAssessment {
-        val cpuRuntimeSupported = profile.processorCount > 0 &&
+        val cpuRuntimeSupported = profile.is64BitRuntime &&
+            profile.processorCount > 0 &&
             profile.supportedAbis.any { it in SUPPORTED_LOCAL_CPU_ABIS }
         val smallestBudget = ModelMemoryBudget.estimate(
             totalRamMb = profile.totalRamMb,
