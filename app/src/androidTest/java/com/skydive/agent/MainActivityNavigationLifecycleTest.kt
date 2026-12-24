@@ -4,8 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +17,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.skydive.agent.core.EverydayWorkflowCatalog
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,29 +88,27 @@ class MainActivityNavigationLifecycleTest {
 
                 // Then wait for the selected workflow's prompt to reach the
                 // actual editable field, not merely for Compose to become idle.
-                val requestUpdated = runCatching {
-                    composeRule.waitUntil(timeoutMillis = 5_000) {
-                        runCatching {
-                            requestInput.assertTextContains(workflow.promptPrefix.trimEnd())
-                            true
-                        }.getOrDefault(false)
-                    }
-                    true
-                }.getOrDefault(false)
-                val observedRequest = runCatching {
-                    requestInput.fetchSemanticsNode().config.toString()
-                }.getOrNull()
-                assertTrue(
-                    "Workflow '${workflow.id}' was selected, but its prompt was not inserted. " +
-                        "Expected prefix '${workflow.promptPrefix.trimEnd()}'. " +
-                        "Request field semantics: $observedRequest",
-                    requestUpdated
+                requestInput.performScrollTo()
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    runCatching {
+                        requestInput.fetchSemanticsNode()
+                            .config[SemanticsProperties.EditableText].text
+                            .startsWith(workflow.promptPrefix.trimEnd())
+                    }.getOrDefault(false)
+                }
+                val insertedRequest = requestInput.fetchSemanticsNode()
+                    .config[SemanticsProperties.EditableText].text
+                assertEquals(
+                    "Workflow '${workflow.id}' should insert its prompt prefix into the editable request field.",
+                    workflow.promptPrefix,
+                    insertedRequest
                 )
 
-                requestInput.performScrollTo()
-                requestInput.assertTextContains(workflow.promptPrefix.trimEnd())
                 requestInput.performTextReplacement(workflow.exampleRequest)
-                requestInput.assertTextEquals(workflow.exampleRequest)
+                composeRule.waitForIdle()
+                val replacedRequest = requestInput.fetchSemanticsNode()
+                    .config[SemanticsProperties.EditableText].text
+                assertEquals(workflow.exampleRequest, replacedRequest)
             }
 
             // Assistant, Tasks and Tools are the three actual primary
