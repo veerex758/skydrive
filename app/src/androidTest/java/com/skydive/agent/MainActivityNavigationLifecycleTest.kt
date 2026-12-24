@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,8 +54,12 @@ class MainActivityNavigationLifecycleTest {
                     .performScrollTo()
                     .assertIsDisplayed()
                     .assertHasClickAction()
-                    .performClick()
+                    // Exercise the same pointer path as a real tap. The
+                    // semantics action was present but did not select the
+                    // workflow in the hosted emulator acceptance run.
+                    .performTouchInput { click() }
 
+                composeRule.waitForIdle()
                 val requestInput = composeRule.onNodeWithTag("assistant-request-input")
 
                 // First prove the click selected the workflow. This distinguishes
