@@ -86,14 +86,13 @@ class MainActivityNavigationLifecycleTest {
                     )
                 }
 
-                // Then wait for the selected workflow's prompt to reach the
-                // actual editable field, not merely for Compose to become idle.
-                requestInput.performScrollTo()
+                // Verify the inserted prefix from Compose state without
+                // focusing the field. Opening the keyboard here would cover
+                // later quick-action chips while this test iterates the list.
                 composeRule.waitUntil(timeoutMillis = 5_000) {
                     runCatching {
                         requestInput.fetchSemanticsNode()
-                            .config[SemanticsProperties.EditableText].text
-                            .startsWith(workflow.promptPrefix.trimEnd())
+                            .config[SemanticsProperties.EditableText].text == workflow.promptPrefix
                     }.getOrDefault(false)
                 }
                 val insertedRequest = requestInput.fetchSemanticsNode()
@@ -103,13 +102,19 @@ class MainActivityNavigationLifecycleTest {
                     workflow.promptPrefix,
                     insertedRequest
                 )
-
-                requestInput.performTextReplacement(workflow.exampleRequest)
-                composeRule.waitForIdle()
-                val replacedRequest = requestInput.fetchSemanticsNode()
-                    .config[SemanticsProperties.EditableText].text
-                assertEquals(workflow.exampleRequest, replacedRequest)
             }
+
+            // Exercise editable request entry only after every quick-action
+            // chip has been tested, so the software keyboard cannot obscure
+            // the remaining workflow buttons.
+            val finalWorkflow = EverydayWorkflowCatalog.initial.last()
+            val requestInput = composeRule.onNodeWithTag("assistant-request-input")
+            requestInput.performScrollTo()
+            requestInput.performTextReplacement(finalWorkflow.exampleRequest)
+            composeRule.waitForIdle()
+            val replacedRequest = requestInput.fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text
+            assertEquals(finalWorkflow.exampleRequest, replacedRequest)
 
             // Assistant, Tasks and Tools are the three actual primary
             // destinations. Models, Live and Activity are secondary panels.
