@@ -97,7 +97,14 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: gradle --no-daemon --stacktrace connectedDebugAndroidTest
+          script: |
+            echo "::group::Adaptive device intelligence acceptance tests"
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=com.skydive.agent.core.DeviceIntelligenceAdaptiveRuntimeInstrumentedTest
+            echo "::endgroup::"
+            echo "::group::Complete Android instrumentation suite"
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest
+            echo "::endgroup::"
 
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
@@ -259,5 +266,12 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: gradle --no-daemon --stacktrace connectedDebugAndroidTest
+          script: |
+            echo "::group::Adaptive device intelligence acceptance tests"
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=com.skydive.agent.core.DeviceIntelligenceAdaptiveRuntimeInstrumentedTest
+            echo "::endgroup::"
+            echo "::group::Complete Android instrumentation suite"
+            gradle --no-daemon --stacktrace connectedDebugAndroidTest
+            echo "::endgroup::"
 
