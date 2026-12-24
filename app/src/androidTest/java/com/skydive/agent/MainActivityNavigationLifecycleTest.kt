@@ -1,7 +1,6 @@
 package com.skydive.agent
 
 import android.content.Context
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -17,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.skydive.agent.core.EverydayWorkflowCatalog
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,28 +51,55 @@ class MainActivityNavigationLifecycleTest {
             EverydayWorkflowCatalog.initial.forEach { workflow ->
                 composeRule.onNodeWithTag("workflow-${workflow.id}")
                     .performScrollTo()
+                    .assertIsDisplayed()
                     .assertHasClickAction()
                     .performClick()
 
                 val requestInput = composeRule.onNodeWithTag("assistant-request-input")
 
-                // waitForIdle() alone is not a condition that the click's two
-                // state updates are visible in the dashboard. Wait for both
-                // observable effects: the selected workflow description and
-                // the request field's inserted prompt prefix.
-                composeRule.waitUntil(timeoutMillis = 5_000) {
-                    val descriptionVisible = runCatching {
-                        composeRule.onNodeWithText(workflow.description)
-                            .fetchSemanticsNode()
-                        true
-                    }.getOrDefault(false)
-                    val requestHasPrefix = runCatching {
-                        val editableText = requestInput.fetchSemanticsNode()
-                            .config[SemanticsProperties.EditableText].text
-                        editableText.startsWith(workflow.promptPrefix.trimEnd())
-                    }.getOrDefault(false)
-                    descriptionVisible && requestHasPrefix
+                // First prove the click selected the workflow. This distinguishes
+                // a missed click from a failure to propagate the selected prompt.
+                val descriptionVisible = runCatching {
+                    composeRule.waitUntil(timeoutMillis = 5_000) {
+                        runCatching {
+                            composeRule.onNodeWithText(workflow.description).fetchSemanticsNode()
+                            true
+                        }.getOrDefault(false)
+                    }
+                    true
+                }.getOrDefault(false)
+
+                if (!descriptionVisible) {
+                    val observedRequest = runCatching {
+                        requestInput.fetchSemanticsNode().config.toString()
+                    }.getOrNull()
+                    assertTrue(
+                        "Clicking workflow '${workflow.id}' did not display its selected description. " +
+                            "Request field semantics: $observedRequest",
+                        descriptionVisible
+                    )
                 }
+
+                // Then wait for the selected workflow's prompt to reach the
+                // actual editable field, not merely for Compose to become idle.
+                val requestUpdated = runCatching {
+                    composeRule.waitUntil(timeoutMillis = 5_000) {
+                        runCatching {
+                            requestInput.assertTextContains(workflow.promptPrefix.trimEnd())
+                            true
+                        }.getOrDefault(false)
+                    }
+                    true
+                }.getOrDefault(false)
+                val observedRequest = runCatching {
+                    requestInput.fetchSemanticsNode().config.toString()
+                }.getOrNull()
+                assertTrue(
+                    "Workflow '${workflow.id}' was selected, but its prompt was not inserted. " +
+                        "Expected prefix '${workflow.promptPrefix.trimEnd()}'. " +
+                        "Request field semantics: $observedRequest",
+                    requestUpdated
+                )
 
                 requestInput.performScrollTo()
                 requestInput.assertTextContains(workflow.promptPrefix.trimEnd())
