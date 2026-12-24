@@ -58,6 +58,9 @@ class MainActivityNavigationLifecycleTest {
             workflows.forEach { workflow ->
                 composeRule.onNodeWithTag("workflow-${workflow.id}")
                     .performScrollTo().performClick()
+                // Wait for both the selected-workflow description and request
+                // field state to settle before asserting the recomposed TextField.
+                composeRule.waitForIdle()
                 val requestInput = composeRule.onNodeWithTag("assistant-request-input")
                     .performScrollTo()
                 requestInput.assertTextContains(workflow.prefix.trim())
