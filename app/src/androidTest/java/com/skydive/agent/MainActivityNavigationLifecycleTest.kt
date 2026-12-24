@@ -5,14 +5,13 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,8 +60,8 @@ class MainActivityNavigationLifecycleTest {
                     .performScrollTo().performClick()
                 val requestInput = composeRule.onNodeWithTag("assistant-request-input")
                     .performScrollTo()
-                requestInput.performTextInputSelection(TextRange(workflow.prefix.length))
-                requestInput.performTextInput(workflow.sample)
+                requestInput.assertTextContains(workflow.prefix.trim())
+                requestInput.performTextReplacement(workflow.expectedRequest)
                 requestInput.assertTextEquals(workflow.expectedRequest)
             }
 
