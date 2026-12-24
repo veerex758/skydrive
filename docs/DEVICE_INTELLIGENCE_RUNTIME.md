@@ -80,3 +80,20 @@ For the exact Infinix X6525D, one TECNO and one Samsung handset:
 ## Exit criteria
 
 Phase 2 is not complete until the Android CI suite passes on the exact phase branch and physical evidence exists for the three OEM targets. Emulator/API-level success validates code behavior but does not prove handset-specific native memory, thermal or OEM behavior.
+
+## Emulator CI acceptance suite
+
+`DeviceIntelligenceAdaptiveRuntimeInstrumentedTest` runs as a dedicated filtered instrumentation pass and again as part of the complete instrumentation suite on hosted x86_64 Android emulators for API 33, 34 and 35. It does not require a physical handset, Qwen3 model file, cloud credentials or outbound AI-provider call.
+
+The suite checks:
+- Live Android profile collection and report wiring on the actual emulator.
+- The recorded 685 MB available-RAM scenario: lightweight mode, load blocked, and install potential kept separate from a transient memory shortage.
+- Stronger device profiles selecting 2048-token context, plus exact downgrade boundaries for 1024, 512 and lightweight.
+- Android low-memory flag, severe thermal state and runtime-cache storage gates.
+- Model acquisition storage vs loading an already-installed model.
+- Unsupported ABI, 32-bit process, and insufficient total physical RAM.
+- App heap class remaining diagnostic rather than an inference-memory input.
+- Automatic local/lightweight/cloud decisions, explicit cloud consent and Cloud-only fail-closed behavior.
+- TaskPlanner dispatching to deterministic local planning without probing cloud when consent is absent, and using cloud only when consent plus configured/validated availability are present.
+
+The synthetic profiles verify selector behavior deterministically; they are not claimed to reproduce OEM memory-management or thermal behavior. Passing emulator CI verifies code paths and routing decisions, not physical handset performance. The separate Infinix X6525D, TECNO and Samsung device acceptance gate remains mandatory for measured hardware evidence.
