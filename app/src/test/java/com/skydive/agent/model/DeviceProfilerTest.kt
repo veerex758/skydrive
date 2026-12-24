@@ -145,6 +145,19 @@ class DeviceProfilerTest {
     }
 
     @Test
+    fun blocksLocalModelWhenAppProcessIs32BitEvenOn64BitCapableDevice() {
+        val profile = profile().copy(
+            supportedAbis = listOf("arm64-v8a", "armeabi-v7a"),
+            is64BitRuntime = false
+        )
+        val assessment = DeviceProfiler.assess(profile)
+
+        assertTrue(!assessment.cpuRuntimeSupported)
+        assertTrue(!assessment.canInstallLocalModel)
+        assertTrue(assessment.reason.contains("64-bit CPU ABI"))
+    }
+
+    @Test
     fun blocksModelLoadAtSevereThermalStatus() {
         assertEquals(
             AdaptiveRuntimeTier.LIGHTWEIGHT,
