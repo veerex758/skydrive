@@ -97,9 +97,12 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
                 IllegalStateException("Android memory diagnostics are unavailable; the local model was not loaded.", it)
             )
         }
-        val recommendation = DeviceProfiler.runtimeSelection(profile)
+        val assessment = DeviceProfiler.assess(profile)
+        val recommendation = assessment.modelSelection
         val availableContext = recommendation.contextTokens
-            ?: return@withContext Result.failure(IllegalStateException(recommendation.reason))
+        if (!assessment.canRunLocalGenerativeModel || availableContext == null) {
+            return@withContext Result.failure(IllegalStateException(assessment.reason))
+        }
         val effectiveContext = minOf(maxContextTokens, availableContext)
 
         val started = SystemClock.elapsedRealtime()
