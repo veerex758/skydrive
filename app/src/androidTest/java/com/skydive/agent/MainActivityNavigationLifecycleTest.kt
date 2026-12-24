@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,17 +42,18 @@ class MainActivityNavigationLifecycleTest {
                 .performScrollTo().assertIsDisplayed()
 
             val workflows = listOf(
-                "private-note" to "Save note ",
-                "find-a-place" to "Search Maps for ",
-                "prepare-a-call" to "Open dialer ",
-                "set-an-alarm" to "Set alarm ",
-                "open-a-link" to "Open https://"
+                Triple("private-note", "Revise algebra before Friday", "Save note Revise algebra before Friday"),
+                Triple("find-a-place", "a pharmacy in Wuse 2", "Search Maps for a pharmacy in Wuse 2"),
+                Triple("prepare-a-call", "08012345678", "Open dialer 08012345678"),
+                Triple("set-an-alarm", "07:30 for morning study", "Set alarm 07:30 for morning study"),
+                Triple("open-a-link", "example.com", "Open https://example.com")
             )
-            workflows.forEach { (id, expectedPrefix) ->
+            workflows.forEach { (id, sample, expectedRequest) ->
                 composeRule.onNodeWithTag("workflow-$id")
                     .performScrollTo().performClick()
                 composeRule.onNodeWithTag("assistant-request-input")
-                    .performScrollTo().assertTextEquals(expectedPrefix)
+                    .performScrollTo().performTextInput(sample)
+                    .assertTextEquals(expectedRequest)
             }
 
             // Assistant, Tasks and Tools are the three actual primary
