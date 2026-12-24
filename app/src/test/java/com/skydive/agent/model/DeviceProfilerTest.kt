@@ -155,6 +155,7 @@ class DeviceProfilerTest {
         assertTrue(!assessment.cpuRuntimeSupported)
         assertTrue(!assessment.canInstallLocalModel)
         assertTrue(assessment.reason.contains("64-bit CPU ABI"))
+        assertTrue(DeviceProfiler.modelLoadBlockReason(profile)?.contains("64-bit CPU ABI") == true)
     }
 
     @Test
