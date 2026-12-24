@@ -889,14 +889,21 @@ private fun ModelsScreen(
         if (!state.modelInstalled && state.downloadId == null) {
             Button(
                 onClick = { confirmDownload = true },
-                enabled = !state.modelBusy,
+                enabled = !state.modelBusy && state.localModelHardwareSupported,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Download local model · ~343 MB") }
             OutlinedButton(
                 onClick = { modelPicker.launch(arrayOf("*/*")) },
-                enabled = !state.modelBusy,
+                enabled = !state.modelBusy && state.localModelHardwareSupported,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Import existing model · no data download") }
+            if (!state.localModelLoadEligible) {
+                StatusPanel(
+                    "Adaptive local runtime",
+                    state.localModelEligibilityReason + " This is a current headroom decision, not necessarily a permanent device limitation. Refresh diagnostics after closing other apps or allowing the phone to cool. Qwen3 will not load until a fresh check passes.",
+                    "LIGHTWEIGHT MODE NOW"
+                )
+            }
             Text(
                 "Select an existing Qwen3 .litertlm file from Downloads or shared storage. " +
                     "SpaceDrive verifies its SHA-256 and copies it into private storage.",
@@ -910,8 +917,19 @@ private fun ModelsScreen(
             }
         }
         if (state.modelInstalled && !state.modelLoaded) {
-            Button(onClick = onLoad, enabled = !state.modelBusy, modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onLoad,
+                enabled = !state.modelBusy && state.localModelLoadEligible,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text("Verify and load full model")
+            }
+            if (!state.localModelLoadEligible) {
+                Text(
+                    state.localModelEligibilityReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         if (state.modelLoaded) {
@@ -953,9 +971,9 @@ private fun ModelsScreen(
             }
         }
         Text(
-            "SpaceDrive chooses a Qwen3 context size from live physical-memory headroom, Android low-memory state, storage and thermal status. " +
-                "App heap class and MemFusion are diagnostic only, not treated as physical inference RAM. " +
-                "When no supported context fits, the deterministic lightweight planner stays available.",
+            "SpaceDrive separates hardware support from current load readiness. CPU ABI and total physical RAM determine whether this model is an installation candidate; live available RAM, Android low-memory state, storage and thermal status determine whether it can load now. " +
+                "This build uses CPU inference only; GPU/NPU acceleration is not assumed. App heap class and MemFusion are not physical inference RAM. " +
+                "When no context fits now, deterministic lightweight workflows remain available and cloud generation requires separate explicit consent.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

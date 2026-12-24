@@ -23,7 +23,7 @@ class DeviceProfilerTest {
         systemBuild = "test-build",
         androidVersion = "14",
         sdkInt = 34,
-        supportedAbis = listOf("armeabi-v7a", "armeabi"),
+        supportedAbis = listOf("arm64-v8a"),
         processorCount = 8,
         is64BitRuntime = true,
         isLowRamDevice = true,
@@ -88,6 +88,60 @@ class DeviceProfilerTest {
             profile(availableRamMb = 10_000L, systemLowMemory = true)
         )
         assertEquals(AdaptiveRuntimeTier.LIGHTWEIGHT, selection.tier)
+    }
+
+    @Test
+    fun 685MbAvailableSelectsLightweightNowWithoutMarkingHardwarePermanentlyIncompatible() {
+        val constrained = profile(
+            availableRamMb = 685L,
+            totalRamMb = 4096L,
+            androidLowMemoryThresholdMb = 200L,
+            freeStorageMb = 4096L
+        )
+        val assessment = DeviceProfiler.assess(constrained)
+
+        assertEquals(AdaptiveRuntimeTier.LIGHTWEIGHT, assessment.modelSelection.tier)
+        assertTrue(!assessment.canRunLocalGenerativeModel)
+        assertTrue(assessment.canInstallLocalModel)
+        assertTrue(assessment.reason.contains("685 MB"))
+        assertNull(DeviceProfiler.modelAcquisitionBlockReason(constrained))
+    }
+
+    @Test
+    fun blocksModelAcquisitionWhenTotalPhysicalRamCannotSupportSmallestContext() {
+        val constrained = profile(
+            availableRamMb = 685L,
+            totalRamMb = 1200L,
+            androidLowMemoryThresholdMb = 200L,
+            freeStorageMb = 4096L
+        )
+        val assessment = DeviceProfiler.assess(constrained)
+
+        assertTrue(!assessment.canInstallLocalModel)
+        assertTrue(!assessment.canRunLocalGenerativeModel)
+        assertTrue(DeviceProfiler.modelAcquisitionBlockReason(constrained)?.contains("total physical RAM") == true)
+    }
+
+    @Test
+    fun blocksModelAcquisitionWhenVerifiedCopyStorageIsInsufficient() {
+        val constrained = profile(
+            availableRamMb = 3000L,
+            totalRamMb = 4096L,
+            freeStorageMb = DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB - 1L
+        )
+        val reason = DeviceProfiler.modelAcquisitionBlockReason(constrained)
+        assertTrue(reason?.contains("download/import and verify") == true)
+    }
+
+    @Test
+    fun blocksGenerativeRuntimeWhenNoBundledCpuAbiIsReported() {
+        val unsupported = profile().copy(supportedAbis = listOf("mips"))
+        val assessment = DeviceProfiler.assess(unsupported)
+
+        assertTrue(!assessment.cpuRuntimeSupported)
+        assertTrue(!assessment.canInstallLocalModel)
+        assertEquals(AdaptiveRuntimeTier.LIGHTWEIGHT, assessment.modelSelection.tier)
+        assertTrue(assessment.reason.contains("CPU ABI"))
     }
 
     @Test

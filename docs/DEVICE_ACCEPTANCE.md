@@ -32,21 +32,21 @@ Run these commands from the connected computer:
 
 Also save the in-app Device Profile from Models.
 
-## Model acceptance
+## Adaptive model acceptance
 
-1. Check free storage; the app requires at least 800 MB before downloading.
-2. Start the Qwen3 0.6B INT4 model download and verify progress, cancel and retry.
-3. Verify the app reports checksum success before the Model Load control becomes available.
-4. Turn Airplane Mode on after installation.
-5. Load the CPU model, run all three benchmark prompts, save the report and note load failures, heat or slowdowns.
-6. Unload the model and check that app PSS falls.
-7. Repeat after reboot.
+1. Capture the actual device profile first: CPU ABIs, app process bitness, processor count, total/available physical RAM, Android low-memory threshold/state, thermal status and free storage.
+2. SpaceDrive requires at least 800 MB free storage for model download/import and verified private copy. A recognized runtime ABI and enough total physical RAM for the smallest supported context are also required for installation.
+3. Download/import eligibility and load-now eligibility are separate. A phone may be a valid installation candidate while current available RAM is too low to load Qwen3.
+4. For the recorded Infinix X6525D assessment with approximately 685 MB available RAM, expected behavior is LIGHTWEIGHT mode and a blocked Qwen3 load at that snapshot. If its ABI, total physical RAM and free storage are adequate, the user may install the model for later; SpaceDrive must not imply that installation makes it loadable now.
+5. Refresh the profile after closing other apps, rebooting or allowing the phone to cool. Re-evaluate context fit from current physical memory; never cache an old "eligible" result after memory conditions change.
+6. On a device whose current profile is eligible, load the CPU model, run all three benchmark prompts, save the report and note load failures, heat or slowdowns.
+7. Unload the model and check that app PSS falls. Repeat after reboot and after a simulated/observed Android memory-pressure event.
 
 Do not weaken adaptive memory estimates or safety margins purely to make the test pass. First record available physical RAM, Android low-memory state and threshold, total RAM, thermal state, free storage and observed process PSS. Android app memory class is diagnostic only and is not a hard eligibility gate. MemFusion/virtual RAM must not be counted as physical RAM. A model that causes system instability is not an acceptable success.
 
 When the full-model guard blocks loading, verify the lightweight fallback can prepare each supported request: open Settings, save a private note, search Maps, open a valid HTTPS link and prepare the dialer. Confirm unsupported/ambiguous requests are rejected and every resulting step still waits for explicit approval. This fallback is deterministic and is not a smaller generative model.
 
-The exact Qwen3 runtime requirement on the Infinix remains unmeasured until a successful controlled load and benchmark are captured on that handset. The adaptive memory budget is a conservative preflight estimate, not a measured device-specific requirement. It accounts for weights, KV cache, inference buffers, runtime overhead, safety margin and Android reserve.
+The exact Qwen3 runtime requirement on the Infinix remains unmeasured until a successful controlled load and benchmark are captured on that handset. Its recorded approximately 685 MB available-RAM assessment is a reason to remain in lightweight mode at that snapshot, not a permanent model-wide verdict. The adaptive memory budget is a conservative preflight estimate, not a measured device-specific requirement. It accounts for weights, KV cache, inference buffers, runtime overhead, safety margin and Android reserve. The current build selects CPU inference only; it does not claim GPU or NPU acceleration.
 
 ## Onboarding and permission centre acceptance
 

@@ -28,13 +28,13 @@ class TaskPlanner(
         val initialCloud = if (shouldProbeCloud) cloudAvailability() else CloudAvailability(false, false)
         val cloudAvailable = initialCloud.available
         return when (
-            AiRoutingPolicy.initialRoute(
+            AiRoutingPolicy.executionStrategy(
                 preferences = preferences,
-                localAvailable = localAvailable,
+                localModelAvailable = localAvailable,
                 cloudAvailable = cloudAvailable
             )
         ) {
-            AiRoute.LOCAL -> {
+            AiExecutionStrategy.ON_DEVICE_GENERATIVE -> {
                 val localResult = createLocalPlan(cleanRequest, localMemoryContextProvider)
                 if (localResult.isSuccess) {
                     localResult
@@ -72,7 +72,7 @@ class TaskPlanner(
                 }
             }
 
-            AiRoute.CLOUD -> {
+            AiExecutionStrategy.CLOUD_GENERATIVE -> {
                 val cloudResult = callCloud(cleanRequest)
                 if (cloudResult.isSuccess || preferences.mode == AiRoutingMode.CLOUD_ONLY) {
                     cloudResult
@@ -93,20 +93,18 @@ class TaskPlanner(
                 }
             }
 
-            AiRoute.UNAVAILABLE -> if (preferences.mode != AiRoutingMode.CLOUD_ONLY) {
-                lightweightPlanner.createPlan(cleanRequest)
-            } else {
-                Result.failure(
-                    IllegalStateException(
-                        unavailableMessage(
-                            preferences,
-                            localAvailable,
-                            cloudConfigured = initialCloud.configured,
-                            cloudAvailable = cloudAvailable
-                        )
+            AiExecutionStrategy.LIGHTWEIGHT_LOCAL -> lightweightPlanner.createPlan(cleanRequest)
+
+            AiExecutionStrategy.UNAVAILABLE -> Result.failure(
+                IllegalStateException(
+                    unavailableMessage(
+                        preferences,
+                        localAvailable,
+                        cloudConfigured = initialCloud.configured,
+                        cloudAvailable = cloudAvailable
                     )
                 )
-            }
+            )
         }
     }
 

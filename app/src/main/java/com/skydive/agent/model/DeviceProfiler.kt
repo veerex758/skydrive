@@ -6,6 +6,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
+import android.os.Process
 import java.io.File
 
 data class DeviceProfile(
@@ -40,7 +41,8 @@ data class DeviceProfile(
     val batteryStatus: String = "UNKNOWN"
 ) {
     fun asReport(): String {
-        val selection = DeviceProfiler.runtimeSelection(this)
+        val assessment = DeviceProfiler.assess(this)
+        val selection = assessment.modelSelection
         return buildString {
             appendLine("SpaceDrive device profile")
             appendLine("Device: " + manufacturer + " " + model)
@@ -50,9 +52,13 @@ data class DeviceProfile(
             appendLine("System build: " + systemBuild)
             appendLine("Android: " + androidVersion + " (API " + sdkInt + ")")
             appendLine("ABIs: " + supportedAbis.joinToString())
-            appendLine("CPU cores reported: " + processorCount)
-            appendLine("64-bit runtime: " + is64BitRuntime)
+            appendLine("Logical CPU cores reported: " + processorCount)
+            appendLine("App process bitness: " + if (is64BitRuntime) "64-bit" else "32-bit")
             appendLine("Android low-RAM device flag: " + isLowRamDevice)
+            appendLine("CPU ABI supported by bundled LiteRT-LM runtime: " + assessment.cpuRuntimeSupported)
+            appendLine("Physical RAM can support the smallest context in principle: " + assessment.totalRamCanSupportSmallestContext)
+            appendLine("Can load local generation now: " + assessment.canRunLocalGenerativeModel)
+            appendLine("Recommended local strategy: " + assessment.recommendedLocalExecution)
             appendLine("Total physical RAM: " + totalRamMb + " MB")
             appendLine("Available physical RAM: " + availableRamMb + " MB")
             appendLine("Android low-memory state: " + systemLowMemory)
@@ -80,14 +86,57 @@ data class DeviceProfile(
                 appendLine("Android/system reserve: " + budget.androidReserveMb + " MB")
                 appendLine("Required available RAM: " + budget.requiredAvailableRamMb + " MB")
             }
-            appendLine("Runtime decision: " + selection.reason)
+            appendLine("Runtime decision: " + assessment.reason)
+            appendLine("Active model backend: CPU. GPU/NPU acceleration is not enabled or assumed by this build.")
             appendLine("MemFusion/virtual RAM is not counted as physical inference memory.")
             appendLine("These estimates must be validated with real-device benchmarks.")
         }
     }
 }
 
+data class DeviceCapabilityAssessment(
+    val cpuRuntimeSupported: Boolean,
+    val totalPhysicalRamMb: Long,
+    val totalRamCanSupportSmallestContext: Boolean,
+    val minimumModelRamMb: Long,
+    val storageCanInstallModel: Boolean,
+    val modelSelection: RuntimeModelSelection
+) {
+    /** Model hardware and package support; independent of the current free-RAM snapshot. */
+    val canInstallLocalModel: Boolean
+        get() = cpuRuntimeSupported && totalRamCanSupportSmallestContext && storageCanInstallModel
+
+    /** Current, fresh physical-memory/thermal/storage gate for native model allocation. */
+    val canRunLocalGenerativeModel: Boolean
+        get() = cpuRuntimeSupported && totalRamCanSupportSmallestContext &&
+            modelSelection.supportsGenerativeLocalModel
+
+    val recommendedLocalExecution: String
+        get() = if (canRunLocalGenerativeModel) {
+            "Qwen3 CPU inference at " + modelSelection.contextTokens + "-token context"
+        } else {
+            "Deterministic lightweight local planner"
+        }
+
+    val reason: String
+        get() = when {
+            !cpuRuntimeSupported ->
+                "No supported CPU ABI was detected for the LiteRT-LM runtime bundled with this build."
+            !totalRamCanSupportSmallestContext ->
+                "This device reports " + totalPhysicalRamMb +
+                    " MB total physical RAM, below the estimated " +
+                    minimumModelRamMb + " MB minimum required for the smallest Qwen3 profile including Android reserve."
+            !storageCanInstallModel ->
+                "SpaceDrive requires at least " + DeviceProfiler.MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB +
+                    " MB free storage to download/import and verify the local model."
+            else -> modelSelection.reason
+        }
+}
+
 object DeviceProfiler {
+    // The app's LiteRT-LM package is treated as available only on its supported
+    // Android ARM64 handset and x86_64 emulator targets. Do not infer ABI support.
+    private val SUPPORTED_LOCAL_CPU_ABIS = setOf("arm64-v8a", "x86_64")
     const val MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB = 800L
     const val MINIMUM_FREE_STORAGE_FOR_LOAD_MB = 200L
 
@@ -159,7 +208,7 @@ object DeviceProfiler {
             sdkInt = Build.VERSION.SDK_INT,
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
             processorCount = Runtime.getRuntime().availableProcessors(),
-            is64BitRuntime = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty(),
+            is64BitRuntime = Process.is64Bit(),
             isLowRamDevice = manager.isLowRamDevice,
             totalRamMb = memory.totalMem / (1024 * 1024),
             availableRamMb = memory.availMem / (1024 * 1024),
@@ -176,19 +225,55 @@ object DeviceProfiler {
             batteryCurrentAverageUa = batteryCurrentAverageUa,
             batteryStatus = batteryStatus,
             // LiteRT-LM is configured for CPU. Native hardware acceleration is not assumed.
-            acceleratorStatus = "Not probed; LiteRT-LM is configured for CPU inference."
+            acceleratorStatus = "CPU backend only; GPU/NPU are not enabled or selected by this build."
         )
     }
 
-    fun runtimeSelection(profile: DeviceProfile): RuntimeModelSelection =
-        AdaptiveRuntimeSelector.select(
+    fun assess(profile: DeviceProfile): DeviceCapabilityAssessment {
+        val cpuRuntimeSupported = profile.processorCount > 0 &&
+            profile.supportedAbis.any { it in SUPPORTED_LOCAL_CPU_ABIS }
+        val smallestBudget = ModelMemoryBudget.estimate(
+            totalRamMb = profile.totalRamMb,
+            androidLowMemoryThresholdMb = profile.androidLowMemoryThresholdMb,
+            contextTokens = ModelMemoryBudget.SUPPORTED_CONTEXTS.last()
+        )
+        val totalRamCanSupportSmallestContext =
+            profile.totalRamMb >= smallestBudget.requiredAvailableRamMb
+        val selection = AdaptiveRuntimeSelector.select(
             totalRamMb = profile.totalRamMb,
             availableRamMb = profile.availableRamMb,
             androidLowMemoryThresholdMb = profile.androidLowMemoryThresholdMb,
             systemLowMemory = profile.systemLowMemory,
             thermalStatus = profile.thermalStatus,
-            freeStorageMb = profile.freeStorageMb
+            freeStorageMb = profile.freeStorageMb,
+            cpuRuntimeSupported = cpuRuntimeSupported
         )
+        return DeviceCapabilityAssessment(
+            cpuRuntimeSupported = cpuRuntimeSupported,
+            totalPhysicalRamMb = profile.totalRamMb,
+            totalRamCanSupportSmallestContext = totalRamCanSupportSmallestContext,
+            minimumModelRamMb = smallestBudget.requiredAvailableRamMb,
+            storageCanInstallModel = profile.freeStorageMb >= MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB,
+            modelSelection = selection
+        )
+    }
+
+    fun runtimeSelection(profile: DeviceProfile): RuntimeModelSelection =
+        assess(profile).modelSelection
+
+    /**
+     * Installation is a hardware/storage decision. Current available RAM, Android's
+     * low-memory signal and thermal state affect loading now, not whether a verified
+     * model file can be stored for a later eligible moment.
+     */
+    fun modelAcquisitionBlockReason(profile: DeviceProfile): String? {
+        val assessment = assess(profile)
+        if (!assessment.cpuRuntimeSupported ||
+            !assessment.totalRamCanSupportSmallestContext ||
+            !assessment.storageCanInstallModel
+        ) return assessment.reason
+        return null
+    }
 
     fun modelDownloadBlockReason(profile: DeviceProfile): String? {
         if (profile.freeStorageMb < MINIMUM_FREE_STORAGE_FOR_DOWNLOAD_MB) {

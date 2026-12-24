@@ -17,6 +17,46 @@ class AiRoutingPolicyTest {
     }
 
     @Test
+    fun automaticSelectsDeterministicLocalForConstrainedDeviceWithoutCloudConsent() {
+        val strategy = AiRoutingPolicy.executionStrategy(
+            preferences = AiRoutingPreferences(AiRoutingMode.AUTOMATIC, allowCloudAi = false),
+            localModelAvailable = false,
+            cloudAvailable = true
+        )
+        assertEquals(AiExecutionStrategy.LIGHTWEIGHT_LOCAL, strategy)
+    }
+
+    @Test
+    fun automaticSelectsCloudForConstrainedDeviceOnlyAfterConsent() {
+        val strategy = AiRoutingPolicy.executionStrategy(
+            preferences = AiRoutingPreferences(AiRoutingMode.AUTOMATIC, allowCloudAi = true),
+            localModelAvailable = false,
+            cloudAvailable = true
+        )
+        assertEquals(AiExecutionStrategy.CLOUD_GENERATIVE, strategy)
+    }
+
+    @Test
+    fun automaticPrefersLoadedLocalModelOverCloud() {
+        val strategy = AiRoutingPolicy.executionStrategy(
+            preferences = AiRoutingPreferences(AiRoutingMode.AUTOMATIC, allowCloudAi = true),
+            localModelAvailable = true,
+            cloudAvailable = true
+        )
+        assertEquals(AiExecutionStrategy.ON_DEVICE_GENERATIVE, strategy)
+    }
+
+    @Test
+    fun cloudOnlyRemainsBlockedWithoutConsentEvenIfLocalModelIsLoaded() {
+        val strategy = AiRoutingPolicy.executionStrategy(
+            preferences = AiRoutingPreferences(AiRoutingMode.CLOUD_ONLY, allowCloudAi = false),
+            localModelAvailable = true,
+            cloudAvailable = true
+        )
+        assertEquals(AiExecutionStrategy.UNAVAILABLE, strategy)
+    }
+
+    @Test
     fun automaticUsesCloudWhenLocalModelIsUnavailableAndUserOptedIn() {
         val route = AiRoutingPolicy.initialRoute(
             AiRoutingPreferences(AiRoutingMode.AUTOMATIC, allowCloudAi = true),

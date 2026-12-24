@@ -97,8 +97,12 @@ object AdaptiveRuntimeSelector {
         androidLowMemoryThresholdMb: Long,
         systemLowMemory: Boolean,
         thermalStatus: String,
-        freeStorageMb: Long
+        freeStorageMb: Long,
+        cpuRuntimeSupported: Boolean = true
     ): RuntimeModelSelection {
+        if (!cpuRuntimeSupported) {
+            return lightweight("The device does not expose a CPU ABI supported by SpaceDrive's bundled LiteRT-LM runtime.")
+        }
         if (systemLowMemory) {
             return lightweight("Android reports system-wide low memory.")
         }

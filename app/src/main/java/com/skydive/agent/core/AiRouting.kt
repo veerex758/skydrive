@@ -12,6 +12,13 @@ enum class AiRoute {
     UNAVAILABLE
 }
 
+enum class AiExecutionStrategy {
+    ON_DEVICE_GENERATIVE,
+    CLOUD_GENERATIVE,
+    LIGHTWEIGHT_LOCAL,
+    UNAVAILABLE
+}
+
 data class AiRoutingPreferences(
     val mode: AiRoutingMode = AiRoutingMode.AUTOMATIC,
     val allowCloudAi: Boolean = false
@@ -39,6 +46,26 @@ object AiRoutingPolicy {
             localAvailable -> AiRoute.LOCAL
             preferences.allowCloudAi && cloudAvailable -> AiRoute.CLOUD
             else -> AiRoute.UNAVAILABLE
+        }
+    }
+
+    fun executionStrategy(
+        preferences: AiRoutingPreferences,
+        localModelAvailable: Boolean,
+        cloudAvailable: Boolean
+    ): AiExecutionStrategy = when (
+        initialRoute(
+            preferences = preferences,
+            localAvailable = localModelAvailable,
+            cloudAvailable = cloudAvailable
+        )
+    ) {
+        AiRoute.LOCAL -> AiExecutionStrategy.ON_DEVICE_GENERATIVE
+        AiRoute.CLOUD -> AiExecutionStrategy.CLOUD_GENERATIVE
+        AiRoute.UNAVAILABLE -> if (preferences.mode == AiRoutingMode.CLOUD_ONLY) {
+            AiExecutionStrategy.UNAVAILABLE
+        } else {
+            AiExecutionStrategy.LIGHTWEIGHT_LOCAL
         }
     }
 

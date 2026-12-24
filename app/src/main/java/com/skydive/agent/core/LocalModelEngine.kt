@@ -186,6 +186,15 @@ class LiteRtLocalModelEngine(context: Context) : LocalModelEngine {
         val loadedEngine = engine
             ?: return@withContext Result.failure(IllegalStateException("Load a local model first."))
 
+        val pressureAtStart = currentMemoryPressureReason()
+        if (pressureAtStart != null) {
+            engine = null
+            runCatching { loadedEngine.close() }
+            return@withContext Result.failure(
+                IllegalStateException(pressureAtStart + " SpaceDrive unloaded the local model before generation.")
+            )
+        }
+
         var conversation: Conversation? = null
         var completed = false
         val started = SystemClock.elapsedRealtime()
