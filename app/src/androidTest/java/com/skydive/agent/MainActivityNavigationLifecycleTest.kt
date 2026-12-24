@@ -59,11 +59,11 @@ class MainActivityNavigationLifecycleTest {
             workflows.forEach { workflow ->
                 composeRule.onNodeWithTag("workflow-${workflow.id}")
                     .performScrollTo().performClick()
-                composeRule.onNodeWithTag("assistant-request-input")
+                val requestInput = composeRule.onNodeWithTag("assistant-request-input")
                     .performScrollTo()
-                    .performTextInputSelection(TextRange(workflow.prefix.length))
-                    .performTextInput(workflow.sample)
-                    .assertTextEquals(workflow.expectedRequest)
+                requestInput.performTextInputSelection(TextRange(workflow.prefix.length))
+                requestInput.performTextInput(workflow.sample)
+                requestInput.assertTextEquals(workflow.expectedRequest)
             }
 
             // Assistant, Tasks and Tools are the three actual primary
