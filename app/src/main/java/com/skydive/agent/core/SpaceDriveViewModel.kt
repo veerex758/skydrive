@@ -492,9 +492,9 @@ class SpaceDriveViewModel(application: Application) : AndroidViewModel(applicati
                     localModelEligibilityReason = assessment.reason
                 )
             }
-            if (!selection.supportsGenerativeLocalModel) {
+            if (!assessment.canRunLocalGenerativeModel) {
                 _uiState.update {
-                    it.copy(modelBusy = false, modelStatus = selection.reason)
+                    it.copy(modelBusy = false, modelStatus = assessment.reason)
                 }
                 return@launch
             }
