@@ -889,18 +889,25 @@ private fun ModelsScreen(
         if (!state.modelInstalled && state.downloadId == null) {
             Button(
                 onClick = { confirmDownload = true },
-                enabled = !state.modelBusy && state.localModelHardwareSupported,
+                enabled = !state.modelBusy && state.localModelInstallEligible,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Download local model · ~343 MB") }
             OutlinedButton(
                 onClick = { modelPicker.launch(arrayOf("*/*")) },
-                enabled = !state.modelBusy && state.localModelHardwareSupported,
+                enabled = !state.modelBusy && state.localModelInstallEligible,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Import existing model · no data download") }
-            if (!state.localModelLoadEligible) {
+            if (!state.localModelInstallEligible || !state.localModelLoadEligible) {
                 StatusPanel(
                     "Adaptive local runtime",
-                    state.localModelEligibilityReason + " Memory, thermal and storage conditions may change, so refresh diagnostics after closing apps, freeing storage or allowing the phone to cool. An unsupported runtime ABI or insufficient total physical RAM cannot be fixed by refreshing. Qwen3 will not load until a fresh check passes.",
+                    listOfNotNull(
+                        state.localModelEligibilityReason.takeIf { !state.localModelLoadEligible },
+                        state.localModelAcquisitionBlockReason.takeIf {
+                            !state.localModelInstallEligible && it.isNotBlank() &&
+                                it != state.localModelEligibilityReason
+                        }
+                    ).joinToString(" ") +
+                        " Memory, thermal and storage conditions may change, so refresh diagnostics after closing apps, freeing storage or allowing the phone to cool. An unsupported runtime ABI or insufficient total physical RAM cannot be fixed by refreshing. Qwen3 will not load until a fresh check passes.",
                     "LIGHTWEIGHT MODE NOW"
                 )
             }
