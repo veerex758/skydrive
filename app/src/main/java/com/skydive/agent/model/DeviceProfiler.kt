@@ -286,9 +286,9 @@ object DeviceProfiler {
     }
 
     fun modelLoadBlockReason(profile: DeviceProfile): String? {
-        val selection = runtimeSelection(profile)
-        if (!selection.supportsGenerativeLocalModel) {
-            return selection.reason
+        val assessment = assess(profile)
+        if (!assessment.canRunLocalGenerativeModel) {
+            return assessment.reason
         }
         return null
     }
