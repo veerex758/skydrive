@@ -124,6 +124,23 @@ class TaskPlannerRoutingTest {
         assertFalse(result.getOrNull()?.steps?.any { it.capability == CapabilityId.OPEN_SETTINGS } == true)
     }
 
+    @Test
+    fun cloudSessionWorksOnFreshInstallWithoutDownloadingLocalModel() = runBlocking {
+        val local = UnavailableLocalModel()
+        val cloud = FakeCloud(configured = true, internet = true)
+        val result = TaskPlanner(local, cloud).createPlan(
+            "open settings",
+            AiRoutingPreferences(AiRoutingMode.CLOUD_ONLY, allowCloudAi = true)
+        )
+
+        assertTrue("Cloud Session should prepare a plan without a local model.", result.isSuccess)
+        assertEquals("Cloud plan", result.getOrThrow().summary)
+        assertFalse("The clean-install local model must remain unloaded.", local.isLoaded)
+        assertEquals("Cloud readiness should be checked once.", 1, cloud.configurationChecks)
+        assertEquals("A validated internet connection should be checked once.", 1, cloud.internetChecks)
+        assertEquals("The cloud planner should receive the request once.", 1, cloud.planCalls)
+    }
+
 
     @Test
     fun cancellationFromCloudProviderIsPropagatedWithoutLocalFallback() = runBlocking {

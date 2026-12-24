@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -85,6 +87,7 @@ import com.skydive.agent.core.SpaceDriveUiState
 import com.skydive.agent.core.SpaceDriveViewModel
 import com.skydive.agent.core.StepStatus
 import com.skydive.agent.core.TaskDependencyPolicy
+import com.skydive.agent.core.TaskApprovalPolicy
 import com.skydive.agent.core.StepReadiness
 import com.skydive.agent.core.TaskRecord
 import com.skydive.agent.core.TaskPausePolicy
@@ -118,6 +121,7 @@ class MainActivity : ComponentActivity() {
 private enum class Destination(val label: String, val icon: ImageVector) {
     ASSISTANT("Assistant", Icons.Outlined.ChatBubbleOutline),
     TASKS("Tasks", Icons.Outlined.TaskAlt),
+    TOOLS("Tools", Icons.Outlined.MoreHoriz),
     MODELS("Models", Icons.Outlined.Memory),
     LIVE("Live", Icons.Outlined.PlayCircleOutline),
     ACTIVITY("Activity", Icons.Outlined.History),
@@ -211,9 +215,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 listOf(
                     Destination.ASSISTANT,
                     Destination.TASKS,
-                    Destination.MODELS,
-                    Destination.LIVE,
-                    Destination.ACTIVITY
+                    Destination.TOOLS
                 ).forEach { destination ->
                     NavigationBarItem(
                         modifier = Modifier.testTag(
@@ -239,10 +241,17 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onPlan = viewModel::planTask,
                 onCancel = viewModel::cancelTaskPlanning,
                 onOpenTasks = { selected = Destination.TASKS.name },
+                onOpenTools = { selected = Destination.TOOLS.name },
                 onOpenModels = { selected = Destination.MODELS.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
+            )
+            Destination.TOOLS -> ToolsScreen(
+                Modifier.padding(padding),
+                onOpenModels = { selected = Destination.MODELS.name },
+                onOpenLive = { selected = Destination.LIVE.name },
                 onOpenActivity = { selected = Destination.ACTIVITY.name },
-                onOpenSettings = { selected = Destination.SETTINGS.name },
-                onOpenCode = { selected = Destination.CODE.name }
+                onOpenCode = { selected = Destination.CODE.name },
+                onOpenSettings = { selected = Destination.SETTINGS.name }
             )
             Destination.TASKS -> TasksScreen(
                 Modifier.padding(padding),
@@ -252,6 +261,7 @@ private fun SpaceDriveApp(viewModel: SpaceDriveViewModel, state: SpaceDriveUiSta
                 onRemove = viewModel::removeStep,
                 onDelete = viewModel::deleteTask,
                 onConfirmHandoff = viewModel::confirmHandoffOutcome,
+                onResolveUncertain = viewModel::resolveUncertainStep,
                 onPause = viewModel::pauseTask,
                 onResume = viewModel::resumeTask
             )
@@ -372,6 +382,10 @@ private fun AssistantScreen(
 ) {
     var request by rememberSaveable { mutableStateOf("") }
 
+    val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+        (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+            (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
+
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
@@ -386,16 +400,21 @@ private fun AssistantScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                "Describe a task. SpaceDrive prefers on-device AI and uses cloud AI only when you enable it.",
+                if (cloudSessionReady) "Cloud Session is active. AI runs remotely; downloading an on-device model is optional."
+                else "Describe a task. SpaceDrive prefers on-device AI and uses cloud AI only when you enable it.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         StatusPanel(
-            if (state.modelLoaded) "Local AI is ready" else "Local AI is not loaded",
-            state.modelStatus,
-            if (state.modelLoaded) "ON-DEVICE MODEL READY" else "LOCAL MODEL STATUS"
+            if (cloudSessionReady) "Cloud Session is ready"
+            else if (state.modelLoaded) "Local AI is ready"
+            else "Local model is optional",
+            if (cloudSessionReady) "Requests run through the paired SpaceDrive cloud gateway. No local model download is required."
+            else state.modelStatus,
+            if (cloudSessionReady) "CLOUD SESSION READY"
+            else if (state.modelLoaded) "ON-DEVICE MODEL READY" else "LOCAL MODEL OPTIONAL"
         )
 
         Card(
@@ -435,7 +454,7 @@ private fun AssistantScreen(
                 }
                 if (!state.modelLoaded) {
                     OutlinedButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
-                        Text("Set up local model")
+                        Text("Set up optional local model")
                     }
                 }
             }
@@ -465,6 +484,7 @@ private fun TasksScreen(
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onConfirmHandoff: (String, String) -> Unit,
+    onResolveUncertain: (String, String, Boolean) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit
 ) {
@@ -485,6 +505,7 @@ private fun TasksScreen(
                     onRemove,
                     onDelete,
                     onConfirmHandoff,
+                    onResolveUncertain,
                     onPause,
                     onResume
                 )
@@ -501,12 +522,15 @@ private fun TaskCard(
     onRemove: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onConfirmHandoff: (String, String) -> Unit,
+    onResolveUncertain: (String, String, Boolean) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit
 ) {
     var confirmStep by remember { mutableStateOf<PlanStep?>(null) }
     var confirmHandoff by remember { mutableStateOf<PlanStep?>(null) }
+    var confirmUncertain by remember { mutableStateOf<PlanStep?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val canChangePendingSteps = TaskApprovalPolicy.canChangePendingSteps(task.plan.steps)
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -558,6 +582,13 @@ private fun TaskCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(step.target, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    if (step.capability == CapabilityId.SAVE_LOCAL_NOTE && step.status == StepStatus.APPROVED) {
+                        Text(
+                            "Approved local work is queued or running through Android WorkManager. It can continue while SpaceDrive is closed; failures return this step to review.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                     Text(step.rationale, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     step.value?.let { value ->
@@ -621,6 +652,13 @@ private fun TaskCard(
 
                     if (step.status == StepStatus.AWAITING_APPROVAL) {
                         val readiness = TaskDependencyPolicy.readiness(task.plan, step.id)
+                        if (!canChangePendingSteps) {
+                            Text(
+                                "Resolve the active, attempted or external handoff step before approving, rejecting or editing another step.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -628,12 +666,14 @@ private fun TaskCard(
                                     else onApprove(task.id, step.id)
                                 },
                                 enabled = readiness == StepReadiness.READY &&
+                                    canChangePendingSteps &&
                                     task.state.name in setOf("NEEDS_REVIEW", "APPROVED"),
                                 modifier = Modifier.weight(1f)
                             ) { Text(approvalLabel(step)) }
                             OutlinedButton(
                                 onClick = { onReject(task.id, step.id) },
-                                enabled = task.state.name in setOf("NEEDS_REVIEW", "APPROVED")
+                                enabled = canChangePendingSteps &&
+                                    task.state.name in setOf("NEEDS_REVIEW", "APPROVED")
                             ) {
                                 Text("Reject")
                             }
@@ -662,6 +702,15 @@ private fun TaskCard(
                         )
                         TextButton(onClick = { confirmHandoff = step }) {
                             Text("Review and confirm outcome")
+                        }
+                    } else if (step.status == StepStatus.UNKNOWN) {
+                        Text(
+                            "SpaceDrive stopped before recording the outcome. It will not repeat this action. Check the target app before resolving it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        TextButton(onClick = { confirmUncertain = step }) {
+                            Text("Resolve interrupted action")
                         }
                     } else if (step.status == StepStatus.APPROVED && task.state.name == "PAUSED") {
                         Text(
@@ -713,6 +762,33 @@ private fun TaskCard(
             },
             dismissButton = {
                 TextButton(onClick = { confirmStep = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    confirmUncertain?.let { step ->
+        AlertDialog(
+            onDismissRequest = { confirmUncertain = null },
+            title = { Text("Resolve interrupted action") },
+            text = {
+                Text(
+                    "Check the target app or device first. SpaceDrive cannot inspect it or determine whether the action happened. Your choice is saved in the task history. Neither choice will replay the action. If it did not complete, create a new task and review a fresh plan rather than retrying this step."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmUncertain = null
+                    onResolveUncertain(task.id, step.id, true)
+                }) { Text("I confirmed it completed") }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = {
+                        confirmUncertain = null
+                        onResolveUncertain(task.id, step.id, false)
+                    }) { Text("I confirmed it did not complete") }
+                    TextButton(onClick = { confirmUncertain = null }) { Text("Cancel") }
+                }
             }
         )
     }
@@ -1580,6 +1656,9 @@ private fun SettingsScreen(
             }
         }
 
+
+        DefaultAssistantRolePanel()
+
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Eyebrow("AI ROUTING")
             Text("Choose how SpaceDrive selects its AI engine.", style = MaterialTheme.typography.bodyMedium)
@@ -1596,13 +1675,13 @@ private fun SettingsScreen(
             FilterChip(
                 selected = state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY,
                 onClick = { onAiRoutingModeChange(AiRoutingMode.CLOUD_ONLY) },
-                label = { Text("Cloud only · internet required") }
+                label = { Text("Cloud Session · internet required") }
             )
             Text(
                 when (state.aiRoutingMode) {
                     AiRoutingMode.AUTOMATIC -> "Automatic tries the on-device model first. Cloud fallback is used only when you enable it below."
                     AiRoutingMode.LOCAL_ONLY -> "Only the model installed on this phone is used. No task request is sent to cloud AI."
-                    AiRoutingMode.CLOUD_ONLY -> "Task requests are sent to SpaceDrive's secure cloud gateway. Cloud permission must be enabled."
+                    AiRoutingMode.CLOUD_ONLY -> "Cloud Session sends task requests to SpaceDrive's secure gateway and works without a model installed on this phone. Cloud permission must be enabled."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1620,9 +1699,9 @@ private fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Allow cloud AI automatically", fontWeight = FontWeight.SemiBold)
+                        Text("Allow Cloud AI", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "When enabled, your task text may be sent over HTTPS to the SpaceDrive cloud AI service when routing selects cloud processing. Consent expires after 30 days and can be revoked at any time.",
+                            "When enabled, task text may be sent over HTTPS to SpaceDrive cloud AI. Cloud Session works without downloading a local model. Consent expires after 30 days and can be revoked at any time.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1810,6 +1889,208 @@ private fun SettingsScreen(
                 TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+
+@Composable
+private fun DefaultAssistantRolePanel() {
+    val context = LocalContext.current
+    val roleManager = remember(context) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            context.getSystemService(RoleManager::class.java)
+        } else {
+            null
+        }
+    }
+    var roleHeld by remember {
+        mutableStateOf(roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true)
+    }
+    var resultMessage by remember { mutableStateOf("") }
+    val roleRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        roleHeld = roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+        resultMessage = if (roleHeld) {
+            "SpaceDrive is now selected as your default assistant. Use your device's assistant gesture where supported."
+        } else {
+            "The default assistant was not changed. SpaceDrive remains available from its app icon and Quick Settings tile."
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Eyebrow("ANDROID SYSTEM ASSISTANT")
+            Text(
+                "Summon SpaceDrive from your device's assistant gesture",
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "On Android 10 or later, you can ask Android to make SpaceDrive your default assistant. Android shows its own confirmation screen; this does not change the setting without your approval.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "System invocation opens a visible SpaceDrive session. It does not activate a hotword, listen in the background or read the screen. To speak, open SpaceDrive and tap Speak yourself.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            when {
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q -> {
+                    Text(
+                        "This system-assistant option requires Android 10 or later. The app icon and Quick Settings tile remain available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) -> {
+                    Text(
+                        "This device does not expose the Android assistant role. Use the app icon or add the SpaceDrive Quick Settings tile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                roleHeld -> {
+                    Text(
+                        "SpaceDrive is the current default assistant on this device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                else -> {
+                    Button(
+                        onClick = {
+                            roleRequestLauncher.launch(
+                                roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Request default assistant role")
+                    }
+                }
+            }
+            if (resultMessage.isNotBlank()) {
+                Text(
+                    resultMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolsScreen(
+    modifier: Modifier,
+    onOpenModels: () -> Unit,
+    onOpenLive: () -> Unit,
+    onOpenActivity: () -> Unit,
+    onOpenCode: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        PageHeading(
+            "SECONDARY CAPABILITIES",
+            "Tools and device",
+            "SpaceDrive is the assistant. These panels configure the tools and capabilities it can use. They do not run actions on their own."
+        )
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("ON-DEVICE INTELLIGENCE")
+                Text("Local model library", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Install, import, load or benchmark the model available on this phone. The lightweight offline planner remains available where supported.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
+                    Text("Manage local models")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("PHONE CAPABILITIES")
+                Text("Camera, files and operations", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Visible camera capture, private files, diagnostics and approved local background work.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenLive, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open device operations")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("PRIVATE CONTEXT")
+                Text("Memory and activity", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Review saved memories, private notes, task history and security events. This information remains local unless you explicitly enable encrypted sync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenActivity, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open memory and activity")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("ADVANCED TOOL")
+                Text("Coding workspace", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "An optional, isolated coding tool. It is not the assistant's main experience.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenCode, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open coding workspace")
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eyebrow("INTEGRATIONS & PRIVACY")
+                Text("Accounts, cloud and permissions", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Optional cloud consent, connected account, device pairing, encrypted sync, system assistant preference and app permissions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open control centre")
+                }
+            }
+        }
     }
 }
 

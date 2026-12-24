@@ -61,13 +61,15 @@ fun SpaceDriveDashboard(
     onPlan: (String) -> Unit,
     onCancel: () -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenTools: () -> Unit,
     onOpenModels: () -> Unit,
-    onOpenActivity: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenCode: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     var request by rememberSaveable { mutableStateOf("") }
     var selectedWorkflowId by rememberSaveable { mutableStateOf("") }
+    val cloudSessionReady = state.cloudConfigured && state.cloudAiEnabled &&
+        (state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY ||
+            (state.aiRoutingMode == AiRoutingMode.AUTOMATIC && !state.modelLoaded))
     // The five deterministic workflows remain available offline without a
     // downloaded model. Cloud only stays strict and never silently goes local.
     val canPlan = when (state.aiRoutingMode) {
@@ -90,12 +92,14 @@ fun SpaceDriveDashboard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("SPACEDRIVE", color = SpaceText, fontWeight = FontWeight.Bold)
-                Text("PERSONAL AI WORKSPACE", color = SpaceMuted, style = MaterialTheme.typography.labelSmall)
+                Text("ON-DEVICE OPERATING ASSISTANT", color = SpaceMuted, style = MaterialTheme.typography.labelSmall)
             }
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (state.modelLoaded) Color(0xFF47D7A0) else SpaceBlue))
             Spacer(Modifier.width(6.dp))
             Text(
                 when {
+                    state.emergencyStopActive || !state.safetyReady -> "SAFETY STOP"
+                    cloudSessionReady -> "CLOUD SESSION"
                     state.modelLoaded -> "LOCAL READY"
                     canPlan -> "LIGHTWEIGHT READY"
                     else -> "STANDBY"
@@ -105,85 +109,134 @@ fun SpaceDriveDashboard(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("Hello. I'm SpaceDrive.", color = SpaceText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Your devices. Your intelligence. Your control.", color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
+        val runtimeLabel = when {
+            state.emergencyStopActive -> "EMERGENCY STOP ACTIVE"
+            !state.safetyReady -> "SAFETY CHECK REQUIRED"
+            state.planning -> "PLANNING REQUEST"
+            cloudSessionReady -> "CLOUD SESSION READY"
+            state.modelLoaded -> "ON-DEVICE MODEL READY"
+            canPlan -> "OFFLINE WORKFLOWS READY"
+            else -> "ASSISTANT STANDBY"
+        }
+        val runtimeTitle = when {
+            state.emergencyStopActive -> "SpaceDrive is stopped"
+            !state.safetyReady -> "Assistant safety is not ready"
+            state.planning -> "Preparing your task"
+            cloudSessionReady -> "Cloud Session is ready"
+            state.modelLoaded -> "Local intelligence is loaded"
+            canPlan -> "Local task support is ready"
+            else -> "Choose an available AI mode"
+        }
+        val runtimeBody = when {
+            state.emergencyStopActive -> "No new plans or approved actions can start until you explicitly resume the assistant."
+            !state.safetyReady -> state.safetyStatus
+            state.planning -> "SpaceDrive is interpreting this request. You can stop planning at any time."
+            cloudSessionReady -> "AI planning runs through the paired SpaceDrive cloud gateway. No on-device model download is required. Local notes, files, saved memory and screen content are not included."
+            state.modelLoaded -> "The model is running on this phone. Requests stay local unless you separately enable cloud AI."
+            canPlan -> "The full model is not loaded. A narrow set of deterministic workflows remains available offline."
+            else -> "Cloud-only mode is selected, but cloud access is not enabled. Change the mode in Tools and device."
         }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = SpacePanel)
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    Modifier.size(154.dp).clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(Color(0xFF235FA7), Color(0xFF102D50), SpacePanel))),
-                    contentAlignment = Alignment.Center
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
-                        Modifier.size(112.dp).clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Color(0xFFB8E8FF), Color(0xFF367EFF), Color(0xFF142D72)))),
-                        contentAlignment = Alignment.Center
+                        Modifier.size(10.dp).clip(CircleShape).background(
+                            when {
+                                state.emergencyStopActive || !state.safetyReady -> Color(0xFFFF7777)
+                                state.modelLoaded -> Color(0xFF47D7A0)
+                                else -> SpaceBlue
+                            }
+                        )
+                    )
+                    Text("ASSISTANT RUNTIME", color = SpaceMuted, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        runtimeLabel,
+                        color = if (state.emergencyStopActive || !state.safetyReady) Color(0xFFFF9B9B) else SpaceCyan,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(runtimeTitle, color = SpaceText, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge)
+                Text(runtimeBody, color = SpaceMuted, style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCard(
+                        "LOCAL MODEL",
+                        if (state.modelLoaded) "Loaded" else "Not loaded",
+                        Modifier.weight(1f)
+                    )
+                    MetricCard(
+                        "SAFETY",
+                        when {
+                            state.emergencyStopActive -> "Stopped"
+                            state.safetyReady -> "Ready"
+                            else -> "Check"
+                        },
+                        Modifier.weight(1f)
+                    )
+                }
+                if (state.safetyStatus.isNotBlank()) {
+                    Text(state.safetyStatus, color = SpaceMuted,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = SpacePanel)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Quick actions", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Start with a supported workflow. SpaceDrive will prepare a plan for your review.",
+                    color = SpaceMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                EverydayWorkflowCatalog.initial.chunked(2).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            Modifier.size(84.dp).clip(RoundedCornerShape(30.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF172F55), Color(0xFF071629)))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceCyan))
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(SpaceCyan))
-                                }
-                                Text("⌣", color = SpaceCyan, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        row.forEach { workflow ->
+                            PromptChip(
+                                workflow.title,
+                                Modifier.weight(1f).testTag("workflow-" + workflow.id)
+                            ) {
+                                selectedWorkflowId = workflow.id
+                                request = workflow.promptPrefix
                             }
                         }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Text("Ready when you are.", color = SpaceText, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (state.modelLoaded) "On-device intelligence is available." else state.modelStatus,
-                    color = SpaceMuted, style = MaterialTheme.typography.bodySmall
-                )
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Five everyday shortcuts", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                EverydayWorkflowCatalog.find(selectedWorkflowId)?.let { selectedWorkflow ->
                     Text(
-                        "Choose a workflow, add its details, then review the proposed action.",
+                        selectedWorkflow.description,
                         color = SpaceMuted,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.labelSmall
                     )
-                    EverydayWorkflowCatalog.initial.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row.forEach { workflow ->
-                                PromptChip(
-                                    workflow.title,
-                                    Modifier.weight(1f).testTag("workflow-" + workflow.id)
-                                ) {
-                                    selectedWorkflowId = workflow.id
-                                    request = workflow.promptPrefix
-                                }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                    EverydayWorkflowCatalog.find(selectedWorkflowId)?.let { selectedWorkflow ->
-                        Text(
-                            selectedWorkflow.description,
-                            color = SpaceMuted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
                 }
             }
         }
@@ -194,23 +247,29 @@ fun SpaceDriveDashboard(
             colors = CardDefaults.cardColors(containerColor = SpacePanelRaised)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ask SpaceDrive", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                Text("Speak or type a task", color = SpaceText, fontWeight = FontWeight.SemiBold)
+                VoiceInputButton(
+                    onTranscript = { request = it },
+                    onPartialTranscript = { request = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.safetyReady && !state.emergencyStopActive
+                )
+                Text(
+                    "Voice starts only when you tap Speak. Live transcription appears as you speak; you can finish or cancel the session. Review the final request before creating a plan.",
+                    color = SpaceMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
                 OutlinedTextField(
                     value = request,
                     onValueChange = { request = it },
                     modifier = Modifier.fillMaxWidth().testTag("assistant-request-input"),
                     minLines = 2,
                     maxLines = 4,
-                    placeholder = { Text("What would you like me to do?", color = SpaceMuted) },
+                    placeholder = { Text("Or type what you need…", color = SpaceMuted) },
                     shape = RoundedCornerShape(14.dp)
                 )
-                VoiceInputButton(
-                    onTranscript = { request = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = state.safetyReady && !state.emergencyStopActive
-                )
                 Text(
-                    "Voice transcription stays on this device when supported. Review the text before creating a plan.",
+                    "Review the request before creating a plan.",
                     color = SpaceMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -233,13 +292,13 @@ fun SpaceDriveDashboard(
                         style = MaterialTheme.typography.bodySmall
                     )
                     TextButton(onClick = onOpenSettings) { Text("Change AI mode") }
-                } else if (!state.modelLoaded && state.aiRoutingMode != AiRoutingMode.CLOUD_ONLY) {
+                } else if (!state.modelLoaded && state.aiRoutingMode != AiRoutingMode.CLOUD_ONLY && !cloudSessionReady) {
                     Text(
                         "Lightweight mode can prepare these five workflows offline. Load a model for more complex requests.",
                         color = SpaceMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    TextButton(onClick = onOpenModels) { Text("Explore AI models") }
+                    TextButton(onClick = onOpenModels) { Text("Explore optional AI models") }
                 }
             }
         }
@@ -248,7 +307,7 @@ fun SpaceDriveDashboard(
             MetricCard("SAVED TASKS", state.tasks.size.toString(), Modifier.weight(1f))
             MetricCard("AI MODE", when {
                 state.modelLoaded -> "On-device"
-                state.cloudAiEnabled && state.cloudConfigured -> "Cloud enabled"
+                cloudSessionReady -> "Cloud Session"
                 state.aiRoutingMode == AiRoutingMode.CLOUD_ONLY -> "Cloud only"
                 else -> "Lightweight"
             }, Modifier.weight(1f))
@@ -261,28 +320,14 @@ fun SpaceDriveDashboard(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Workspace", color = SpaceText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Assistant controls", color = SpaceText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text("Open", color = SpaceCyan, style = MaterialTheme.typography.labelMedium)
                 }
-                DashboardLink("Code workspace", "Write and execute approved code in an isolated runner", "›", onOpenCode)
-                DashboardLink("Tasks", "Review plans and approve individual steps", "›", onOpenTasks)
-                DashboardLink("AI models", "Local model, cloud routing and device fit", "›", onOpenModels)
-                DashboardLink("Activity", "Task history and security audit events", "›", onOpenActivity)
-                DashboardLink("Control centre", "Permissions, account and connected devices", "›", onOpenSettings)
+                DashboardLink("Tasks", "Review approved work and the assistant's next actions", "›", onOpenTasks)
+                DashboardLink("Tools & device", "Configure secondary phone capabilities and integrations", "›", onOpenTools)
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = SpacePanel)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Connected services", color = SpaceText, fontWeight = FontWeight.SemiBold)
-                Text("No third-party integrations are presented as connected here. Manage the currently available cloud and device connection settings in Control Centre.", color = SpaceMuted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onOpenSettings) { Text("Manage connections") }
-            }
-        }
         Text(
             "PRIVATE BY DESIGN  •  ACTIONS REQUIRE YOUR APPROVAL",
             color = SpaceMuted, style = MaterialTheme.typography.labelSmall,

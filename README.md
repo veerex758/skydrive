@@ -1,13 +1,14 @@
 # SpaceDrive
 
-SpaceDrive is a native Android personal assistant with local-first AI and optional cloud planning. It prepares a small, validated task plan and waits for approval on each concrete step.
+SpaceDrive is a native Android on-device operating assistant. It is built around a local-first runtime that understands a request, prepares a bounded task plan, and carries out only the actions the user has explicitly approved. Voice and task execution are the primary experience; models, tools, accounts and external services are secondary control panels.
 
 ## Product
 
 - Android app (minSdk 26; compile/target SDK 36)
 - Local model runtime: LiteRT-LM with the Qwen3 0.6B dynamic INT4 model
 - Model download remains outside the APK, is user-triggered, and is SHA-256 verified before loading
-- Six app sections: Assistant, Tasks, Models, Live Operations, Activity and Settings
+- Assistant-first home with a user-added Android Quick Settings tile, plus an optional Android default-assistant role on Android 10+ where the device exposes it
+- Secondary panels for Tasks, Models, Live Operations, Activity, Settings and the optional Coding Workspace
 - Warm Bone / Carbon Ink / Field Green / restrained Copper design system
 - Assisted control: no general AccessibilityService, arbitrary app tapping or silent automation
 
@@ -35,11 +36,12 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 - User-managed private memory supports Preference, Project, Fact and Instruction categories, create/edit/delete, encrypted Room storage, and end-to-end encrypted sync as the Supabase preference entity type
 - Passphrase-encrypted application-data backup includes tasks, private notes and saved memories; restore creates new encrypted records and clears pending approvals. Account/device credentials, audit history and media are intentionally excluded (media has its own file backup).
 - Private notes can be edited and deleted, with encrypted sync tombstones and audit events
-- Restart recovery returns approved-but-unattempted steps to review and marks attempted steps uncertain, invalidating prior approval hashes
+- Startup recovery reconciles encrypted Room task state with WorkManager: an exact active local-note worker may retain its approval, stale unqueued approvals return to review, and attempted external actions become uncertain. Users explicitly resolve uncertain outcomes as completed or not completed; neither choice replays the action. Task execution permits only one unresolved approved step at a time
 - Queued approved local-note background work can be paused and resumed with the same approval hash; work that has started or handed off is never represented as safely paused
 - Recovery marks approved/in-flight tasks uncertain after process death; it never blindly repeats them
 - Basic model benchmark screen measures first-chunk latency, aggregate output characters/sec and before/after app PSS
-- User-started on-device speech recognition and offline TTS when an installed local voice exists
+- User-started on-device speech recognition with one-session-at-a-time capture, live partial transcripts, explicit finish/cancel and lifecycle cleanup; offline TTS uses an installed local voice when available; the system-assistant compatibility recognizer does not capture audio
+- Quick Settings summon tile and opt-in Android system-assistant session; both open a visible SpaceDrive surface and leave microphone activation to the user inside the app
 - CameraX photo/video capture with visible preview, microphone audio off by default and app-private media storage
 - WorkManager-backed diagnostics with progress, cancellation and private report output
 - Scoped private file manager for SpaceDrive media, reports and user-selected imports/exports; managed files are encrypted at rest with chunked AES-256-GCM and an Android Keystore key, with atomic legacy migration; searches, edits bounded TXT/Markdown/CSV documents, and moves files between app-private folders
@@ -47,7 +49,7 @@ SpaceDrive is a native Android personal assistant with local-first AI and option
 
 ## Important limitations
 
-This is not unrestricted computer-use automation. It does not read notifications, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. Voice recognition is user-started and on-device only; speech output uses only an installed voice marked as not requiring a network connection. Camera preview and recording are user-started and visible; audio recording is off by default. Media and imports stay in app-private storage unless the user exports them. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
+This is not unrestricted computer-use automation. It does not read notifications, enter credentials, send messages, make calls or authorize purchases/payments. External-app actions report HANDOFF_OPENED, not that the external action completed. No AccessibilityService or MediaProjection integration is enabled. Voice recognition is user-started and on-device only; speech output uses only an installed voice marked as not requiring a network connection. The Quick Settings tile is a launch shortcut, not an always-listening microphone. SpaceDrive does not silently record or attempt to start microphone foreground work from the background. Camera preview and recording are user-started and visible; audio recording is off by default. Media and imports stay in app-private storage unless the user exports them. App launching is limited to an explicit package allowlist; unsupported applications are not searched or opened.
 
 The Qwen3 0.6B INT4 artifact is about 328 MiB (file transfer is roughly 343 MB) and licensed Apache 2.0. Published peak-memory figures around 1.9–2.1 GiB are reference measurements from other phones, not an Infinix X6525D benchmark or a guaranteed LiteRT-LM minimum. The adaptive full-model preflight estimates model weights, context-bounded KV cache, inference buffers, LiteRT-LM/runtime overhead, Android reserve and a safety margin using the current device profile. It also checks Android low-memory state, available storage and thermal conditions, and monitors memory during initialization. Android app memory class is diagnostic only, not a hard eligibility gate. These estimates are conservative preflight bounds, not measured requirements; actual compatibility and peak memory still require testing on each target device.
 

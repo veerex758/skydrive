@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.skydive.agent.actions.LocalDatabaseExecutionAdapter
 import com.skydive.agent.data.KeystoreVault
 import com.skydive.agent.data.SpaceDriveDatabase
+import com.skydive.agent.operations.ApprovedLocalStepPauseDecision
+import com.skydive.agent.operations.ApprovedLocalStepPausePolicy
 import java.security.KeyStore
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,50 @@ class TaskExecutionAuthorizationInstrumentedTest {
                 }
             }
         }
+    }
+
+
+    @Test
+    fun workerRetryAfterRoomCommitVerifiesReceiptWithoutInsertingAnotherNote(): Unit = runBlocking {
+        val plan = TaskPlan(
+            summary = "Save an encrypted private note",
+            steps = listOf(
+                PlanStep(
+                    id = "note-step",
+                    capability = CapabilityId.SAVE_LOCAL_NOTE,
+                    target = "Private note",
+                    value = "A receipt must make this operation idempotent.",
+                    rationale = "Save the exact user-approved note.",
+                    risk = RiskLevel.LOW
+                )
+            ),
+            limitations = emptyList()
+        )
+        val created = repository.create("Save an encrypted private note", plan)
+        repository.approveStep(created.id, "note-step")
+
+        // Simulate the database commit completing immediately before Android
+        // kills the worker, before WorkManager can record Result.success().
+        val first = LocalDatabaseExecutionAdapter(repository)
+            .executeApproved(created.id, "note-step")
+        assertEquals(ApprovedLocalStepStatus.COMPLETED, first.status)
+
+        val committed = repository.get(created.id)!!
+        val committedStep = committed.plan.steps.single()
+        assertEquals(TaskState.COMPLETED, committed.state)
+        assertEquals(StepStatus.VERIFIED, committedStep.status)
+        assertEquals(
+            ApprovedLocalStepPauseDecision.ALREADY_COMPLETED,
+            ApprovedLocalStepPausePolicy.evaluate(committed.state, committedStep.status)
+        )
+
+        // A restarted WorkManager worker validates the deterministic receipt and
+        // reports success, rather than repeating the insert.
+        val retry = LocalDatabaseExecutionAdapter(repository)
+            .executeApproved(created.id, "note-step")
+        assertEquals(ApprovedLocalStepStatus.ALREADY_COMPLETED, retry.status)
+        val noteId = LocalBackgroundExecutionPolicy.deterministicNoteId(created.id, "note-step")
+        assertEquals(1, database.noteDao().findAllForSync().count { it.id == noteId })
     }
 
     @Test
@@ -181,6 +227,124 @@ class TaskExecutionAuthorizationInstrumentedTest {
         assertThrows(IllegalArgumentException::class.java) {
             ActionAuthorizationPolicy.authorize(recovered, "settings-step", false)
         }
+    }
+
+
+
+    @Test
+    fun confirmedUncertainCompletionReturnsUntouchedStepsToReview() : Unit = runBlocking {
+        val plan = TaskPlan(
+            summary = "Open settings and then save a note",
+            steps = listOf(
+                PlanStep(
+                    id = "settings-step",
+                    capability = CapabilityId.OPEN_SETTINGS,
+                    target = "Android system settings",
+                    value = null,
+                    rationale = "The user requested the Settings screen.",
+                    risk = RiskLevel.LOW
+                ),
+                PlanStep(
+                    id = "note-step",
+                    capability = CapabilityId.SAVE_LOCAL_NOTE,
+                    target = "Private note",
+                    value = "Save after the settings handoff is reviewed.",
+                    rationale = "Save a private note after the first step is resolved.",
+                    risk = RiskLevel.LOW
+                )
+            ),
+            limitations = emptyList()
+        )
+        val created = repository.create("Open settings and then save a note", plan)
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "The user approved the system handoff."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff outcome was saved."
+        )
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = true
+        )!!
+
+        assertEquals(TaskState.NEEDS_REVIEW, resolved.state)
+        assertEquals(StepStatus.VERIFIED, resolved.plan.steps[0].status)
+        assertEquals(StepStatus.AWAITING_APPROVAL, resolved.plan.steps[1].status)
+
+        val nextApproval = repository.approveStep(created.id, "note-step")!!
+        assertEquals(TaskState.APPROVED, nextApproval.state)
+        assertEquals(StepStatus.APPROVED, nextApproval.plan.steps[1].status)
+    }
+
+    @Test
+    fun uncertainActionCanBeMarkedCompleteOnlyAfterUserReviewWithoutReplay(): Unit = runBlocking {
+        val created = repository.create("Open Android settings", settingsPlan())
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "Dispatch started before process interruption."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff result was recorded."
+        )
+
+        val recovered = repository.get(created.id)!!
+        assertEquals(TaskState.UNCERTAIN, recovered.state)
+        assertEquals(StepStatus.UNKNOWN, recovered.plan.steps.single().status)
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = true
+        )!!
+
+        assertEquals(TaskState.COMPLETED, resolved.state)
+        assertEquals(StepStatus.VERIFIED, resolved.plan.steps.single().status)
+        assertEquals(null, resolved.approvedRevision)
+        assertEquals(null, resolved.approvedPlanHash)
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay"))
+    }
+
+    @Test
+    fun uncertainActionConfirmedNotCompletedFailsClosedAndCannotBeReapproved(): Unit = runBlocking {
+        val created = repository.create("Open Android settings", settingsPlan())
+        repository.approveStep(created.id, "settings-step")
+        repository.setStepStatus(
+            created.id,
+            "settings-step",
+            StepStatus.ATTEMPTED,
+            "Dispatch started before process interruption."
+        )
+        repository.interruptActiveStep(
+            created.id,
+            "settings-step",
+            "The process stopped before the handoff result was recorded."
+        )
+
+        val resolved = repository.resolveUncertainStep(
+            created.id,
+            "settings-step",
+            completed = false
+        )!!
+
+        assertEquals(TaskState.FAILED, resolved.state)
+        assertEquals(StepStatus.FAILED, resolved.plan.steps.single().status)
+        assertTrue(resolved.plan.steps.single().resultMessage!!.contains("did not replay"))
+        assertTrue(
+            runCatching { repository.approveStep(created.id, "settings-step") }.isFailure
+        )
     }
 
     private fun settingsPlan() = TaskPlan(

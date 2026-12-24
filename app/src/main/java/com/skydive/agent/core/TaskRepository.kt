@@ -620,6 +620,11 @@ class TaskRepository(
         require(validTransition) {
             "Invalid step status transition: " + matchingStep.status + " -> " + status
         }
+        if (status == StepStatus.REJECTED) {
+            require(TaskApprovalPolicy.canChangePendingSteps(current.plan.steps)) {
+                "Resolve the currently active or uncertain step before rejecting another step."
+            }
+        }
         val updatedPlan = current.plan.copy(
             steps = current.plan.steps.map { step ->
                 if (step.id == stepId) step.copy(status = status, resultMessage = message) else step
@@ -638,6 +643,61 @@ class TaskRepository(
                 eventType = "STEP_STATUS_CHANGED",
                 taskId = taskId,
                 details = "stepId=" + stepId + ";status=" + status.name + ";taskState=" + newState.name
+            )
+        )
+        updated.toDomain()
+    }
+
+    /**
+     * Resolves an interrupted attempted action only after the user checks its
+     * real-world outcome. "Not completed" is recorded as FAILED, never re-queued.
+     */
+    suspend fun resolveUncertainStep(
+        taskId: String,
+        stepId: String,
+        completed: Boolean
+    ): TaskRecord? = database.withTransaction {
+        val entity = taskDao.findById(taskId) ?: return@withTransaction null
+        val current = entity.toDomain()
+        require(current.state == TaskState.UNCERTAIN) {
+            "Only a task with an uncertain outcome can be resolved this way."
+        }
+        val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
+            ?: return@withTransaction null
+        require(matchingStep.status == StepStatus.UNKNOWN) {
+            "This step is not awaiting uncertain-outcome review."
+        }
+
+        val resolvedStatus = if (completed) StepStatus.VERIFIED else StepStatus.FAILED
+        val resolutionMessage = if (completed) {
+            "The user checked the target app and confirmed this interrupted action completed. SpaceDrive did not replay it."
+        } else {
+            "The user checked the target app and confirmed this interrupted action did not complete. SpaceDrive did not replay it; create a new request if needed."
+        }
+        val updatedPlan = current.plan.copy(
+            steps = current.plan.steps.map { step ->
+                if (step.id == stepId) {
+                    step.copy(status = resolvedStatus, resultMessage = resolutionMessage)
+                } else step
+            }
+        )
+        val nextState = TaskCompletionPolicy.resolve(updatedPlan.steps, TaskState.UNCERTAIN)
+        val updated = entity.copy(
+            encryptedPlan = vault.encrypt(PlanParser.encode(updatedPlan)),
+            state = nextState.name,
+            approvedRevision = null,
+            approvedPlanHash = null,
+            updatedAt = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
+        )
+        taskDao.upsert(updated)
+        markSyncDirty("task", taskId)
+        auditDao.insert(
+            auditEvent(
+                eventType = "UNCERTAIN_STEP_USER_RESOLVED",
+                taskId = taskId,
+                details = "stepId=$stepId;outcome=" +
+                    (if (completed) "COMPLETED" else "NOT_COMPLETED") +
+                    ";taskState=" + nextState.name + ";replayed=false"
             )
         )
         updated.toDomain()
@@ -812,6 +872,9 @@ class TaskRepository(
         require(current.state == TaskState.NEEDS_REVIEW) {
             "A plan can only be edited before any step has been approved."
         }
+        require(TaskApprovalPolicy.canChangePendingSteps(current.plan.steps)) {
+            "Resolve the currently active or uncertain step before editing this plan."
+        }
         val matchingStep = current.plan.steps.firstOrNull { it.id == stepId }
             ?: return@withTransaction null
         require(matchingStep.status == StepStatus.AWAITING_APPROVAL) {
@@ -849,6 +912,9 @@ class TaskRepository(
         val current = entity.toDomain()
         require(current.state in setOf(TaskState.NEEDS_REVIEW, TaskState.APPROVED)) {
             "This task is not awaiting an approved step."
+        }
+        require(TaskApprovalPolicy.canApproveNextStep(current.plan.steps)) {
+            "Finish or review the already approved step before approving another action in this task."
         }
         val step = current.plan.steps.firstOrNull {
             it.id == stepId && it.status == StepStatus.AWAITING_APPROVAL
@@ -1323,21 +1389,35 @@ class TaskRepository(
         affected
     }
 
-    suspend fun markInterruptedTasks() {
+    suspend fun markInterruptedTasks(
+        pendingLocalSteps: Set<Pair<String, String>> = emptySet()
+    ) {
         database.withTransaction {
             var affected = 0
             val reason = "SpaceDrive restarted while this task was active. Review approvals and verify any attempted action before continuing."
             taskDao.findAllForSync().forEach { entity ->
                 val current = runCatching { entity.toDomain() }.getOrNull() ?: return@forEach
-                val recovered = TaskRecoveryPolicy.recover(current.state, current.plan, reason)
-                    ?: return@forEach
+                val recovered = TaskRecoveryPolicy.recover(
+                    currentState = current.state,
+                    plan = current.plan,
+                    reason = reason,
+                    pendingLocalSteps = pendingLocalSteps,
+                    taskId = current.id
+                ) ?: return@forEach
+                val approvedBeforeRecovery = current.plan.steps.count {
+                    it.status == StepStatus.APPROVED
+                }
+                val approvedAfterRecovery = recovered.plan.steps.count {
+                    it.status == StepStatus.APPROVED
+                }
+                val approvalStillActive = approvedAfterRecovery > 0
                 val now = maxOf(System.currentTimeMillis(), entity.updatedAt + 1L)
                 taskDao.upsert(
                     entity.copy(
                         encryptedPlan = vault.encrypt(PlanParser.encode(recovered.plan)),
                         state = recovered.state.name,
-                        approvedRevision = null,
-                        approvedPlanHash = null,
+                        approvedRevision = if (approvalStillActive) entity.approvedRevision else null,
+                        approvedPlanHash = if (approvalStillActive) entity.approvedPlanHash else null,
                         updatedAt = now
                     )
                 )
@@ -1347,7 +1427,9 @@ class TaskRepository(
                         eventType = "TASK_RECOVERED_AFTER_RESTART",
                         taskId = entity.id,
                         details = "state=" + recovered.state.name +
-                            ";approvedStepsReturnedToReview=true;attemptedStepsRequiresVerification=" +
+                            ";approvedStepsPreservedForWorkManager=" + approvedAfterRecovery +
+                            ";approvedStepsReturnedToReview=" + (approvedBeforeRecovery - approvedAfterRecovery) +
+                            ";attemptedStepsRequireVerification=" +
                             recovered.plan.steps.any { it.status == StepStatus.UNKNOWN }
                     )
                 )
